@@ -1,4 +1,4 @@
-# Security (Phase 2)
+# Security (Phase 3)
 
 ## Implemented Controls
 
@@ -16,7 +16,9 @@
 ### Authorization
 - `attachAuthContext` resolves session/user/device from cookie or Bearer token.
 - `requireAuth` middleware protects private routes; returns 401 for missing/invalid session.
+- Reference data, permits, and audit endpoints require authentication.
 - Device context resolved only for devices belonging to authenticated user (`x-device-id` header). Client-supplied user ID is never trusted as identity.
+- Phase 3 has no fine-grained RBAC; authenticated users can manage reference data and permits (owner decision pending for stricter policy).
 
 ### Bootstrap Admin
 - Script: `npm run db:bootstrap-admin -w @disbursement/api`

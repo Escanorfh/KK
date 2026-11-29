@@ -1,4 +1,4 @@
-# API (Phase 2)
+# API (Phase 3)
 
 ## Base
 - Local: `http://localhost:4000`
@@ -56,5 +56,38 @@ Body:
 - 409: `DEVICE_CONFLICT` if device UUID belongs to another user
 - 401: unauthenticated
 
+## Reference Data Endpoints (Protected)
+Base: `/api/reference-data/:type` where `:type` is `projects | sectors | requesting-entities | units`
+
+- `GET /api/reference-data/:type?includeInactive=true|false` - list (default active+not-deleted)
+- `POST /api/reference-data/:type` - create `{ name, isActive? }`
+- `PUT /api/reference-data/:type/:id` - update `{ name?, isActive? }`
+- `DELETE /api/reference-data/:type/:id` - soft delete/deactivate
+
+## Permit Endpoints (Protected)
+- `POST /api/permits` - create permit + items atomically
+- `GET /api/permits` - list/filter (`q, permitNumber, projectId, sectorId, requestingEntityId, dateFrom, dateTo, limit, offset`)
+- `GET /api/permits/:id` - permit detail with items
+- `PUT /api/permits/:id` - update atomically; requires `version` for optimistic concurrency; 409 `VERSION_CONFLICT` on stale version
+- `DELETE /api/permits/:id` - soft delete
+- `GET /api/permits/:id/audit` - permit audit history
+
+### Permit Create/Update Body
+```json
+{
+  "permitNumber":"string",
+  "permitDate":"YYYY-MM-DD",
+  "projectId":"uuid",
+  "sectorId":"uuid|null",
+  "requestingEntityId":"uuid",
+  "notes":"string|null",
+  "version": 1,
+  "items":[{"itemName":"string","quantity":1.5,"unitId":"uuid|null","unitText":"string|null","notes":"string|null"}]
+}
+```
+
+## Audit Endpoints (Protected)
+- `GET /api/audit-logs?entityType=&entityId=&action=&limit=&offset=`
+
 ## Not Implemented Yet
-- Permits, items, reference data, audit viewer, sync, Excel endpoints
+- Sync, Excel endpoints, RBAC, public registration

@@ -8,3 +8,43 @@ export const loginSchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+
+export const referenceDataCreateSchema = z.object({
+  name: z.string().trim().min(1, "الاسم مطلوب").max(200, "الاسم طويل جدًا"),
+  isActive: z.boolean().optional().default(true),
+});
+
+export const referenceDataUpdateSchema = z.object({
+  name: z.string().trim().min(1, "الاسم مطلوب").max(200, "الاسم طويل جدًا").optional(),
+  isActive: z.boolean().optional(),
+}).refine((v) => v.name !== undefined || v.isActive !== undefined, {
+  message: "يجب توفير حقل واحد على الأقل للتحديث",
+});
+
+export const permitItemSchema = z.object({
+  itemName: z.string().trim().min(1, "اسم الصنف مطلوب").max(300, "اسم الصنف طويل جدًا"),
+  quantity: z.number().nonnegative("الكمية يجب أن تكون صفرًا أو أكثر").nullable().optional(),
+  unitId: z.string().uuid("معرّف الوحدة غير صالح").nullable().optional(),
+  unitText: z.string().trim().max(100, "اسم الوحدة طويل جدًا").nullable().optional(),
+  notes: z.string().trim().max(1000, "الملاحظات طويلة جدًا").nullable().optional(),
+});
+
+export const createPermitSchema = z.object({
+  permitNumber: z.string().trim().min(1, "رقم الإذن مطلوب").max(100, "رقم الإذن طويل جدًا"),
+  permitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "تاريخ الإذن غير صالح"),
+  projectId: z.string().uuid("المشروع غير صالح"),
+  sectorId: z.string().uuid("القطاع غير صالح").nullable().optional(),
+  requestingEntityId: z.string().uuid("جهة الطالب غير صالحة"),
+  notes: z.string().trim().max(2000, "الملاحظات طويلة جدًا").nullable().optional(),
+  items: z.array(permitItemSchema).min(1, "يجب إضافة صنف واحد على الأقل"),
+});
+
+export const updatePermitSchema = createPermitSchema.extend({
+  version: z.number().int().positive("إصدار السجل غير صالح"),
+});
+
+export type ReferenceDataCreateInput = z.infer<typeof referenceDataCreateSchema>;
+export type ReferenceDataUpdateInput = z.infer<typeof referenceDataUpdateSchema>;
+export type PermitItemInput = z.infer<typeof permitItemSchema>;
+export type CreatePermitInput = z.infer<typeof createPermitSchema>;
+export type UpdatePermitInput = z.infer<typeof updatePermitSchema>;

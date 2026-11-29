@@ -7,6 +7,9 @@ import { attachAuthContext } from "./middleware/auth";
 import { healthRouter } from "./routes/health.routes";
 import { authRouter } from "./routes/auth.routes";
 import { deviceRouter } from "./routes/device.routes";
+import { referenceDataRouter } from "./routes/reference-data.routes";
+import { permitsRouter } from "./routes/permits.routes";
+import { auditRouter } from "./routes/audit.routes";
 
 export const app = express();
 
@@ -28,6 +31,9 @@ app.use(attachAuthContext);
 app.use(healthRouter);
 app.use(authRouter);
 app.use(deviceRouter);
+app.use(referenceDataRouter);
+app.use(permitsRouter);
+app.use(auditRouter);
 
 app.use((_req, res) => {
   res.status(404).json({

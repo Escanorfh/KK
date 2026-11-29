@@ -12,6 +12,9 @@ export type AuditAction =
   | "permit.updated"
   | "permit.deleted"
   | "permit.restored"
+  | "reference_data.created"
+  | "reference_data.updated"
+  | "reference_data.deleted"
   | "sync.completed"
   | "sync.failed";
 

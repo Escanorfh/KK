@@ -1,0 +1,68 @@
+"use client";
+
+import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { apiFetch, ApiError } from "@/lib/api";
+import type { AuthResponse, User } from "@/lib/types";
+import { useRouter, usePathname } from "next/navigation";
+
+interface AuthCtx {
+  user: User | null;
+  loading: boolean;
+  login: (username: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const Ctx = createContext<AuthCtx | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const pathname = usePathname();
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await apiFetch<AuthResponse>("/api/auth/me");
+      setUser(res.user);
+    } catch {
+      setUser(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (!loading && !user && pathname !== "/login") {
+      router.replace("/login");
+    }
+    if (!loading && user && pathname === "/login") {
+      router.replace("/dashboard");
+    }
+  }, [loading, user, pathname, router]);
+
+  const login = async (username: string, password: string) => {
+    const res = await apiFetch<AuthResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+    setUser(res.user);
+    router.push("/dashboard");
+  };
+
+  const logout = async () => {
+    try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch {}
+    setUser(null);
+    router.push("/login");
+  };
+
+  return <Ctx.Provider value={{ user, loading, login, logout, refresh }}>{children}</Ctx.Provider>;
+}
+
+export function useAuth() {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("useAuth must be used within AuthProvider");
+  return ctx;
+}

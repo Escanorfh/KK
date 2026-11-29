@@ -1,7 +1,7 @@
-# Database (Phase 2)
+# Database (Phase 3)
 
 ## Status
-Phase 2 implemented locally. Migrations verified against an isolated local PostgreSQL 18 test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided).
+Phase 3 implemented locally. Migrations 001 and 002 verified against an isolated local PostgreSQL 18 test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided).
 
 ## Central Database
 - Engine: PostgreSQL
@@ -65,7 +65,47 @@ npm run db:migrate -w @disbursement/api
 - `created_at` TIMESTAMPTZ NOT NULL
 - Indexes: user, device, action, entity(type,id), created_at
 
+## Implemented Schema (002_business_core.sql)
+
+### projects / sectors / units
+- `id` UUID PK
+- `name` TEXT NOT NULL
+- `is_active` BOOLEAN NOT NULL default TRUE
+- `created_by_user_id`, `updated_by_user_id` UUID NOT NULL FK -> users
+- `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
+- `deleted_at` TIMESTAMPTZ NULL (soft delete)
+- Indexes on (is_active, name), deleted_at
+
+### requesting_entities
+- Same as above plus `is_default` BOOLEAN NOT NULL default FALSE
+- Idempotent seed attempts to insert `ورشة الموقع` as default when `admin` user exists
+
+### disbursement_permits
+- `id` UUID PK
+- `permit_number` TEXT NOT NULL (**no unique constraint** - paper number may repeat freely)
+- `permit_date` DATE NOT NULL
+- `project_id` UUID NOT NULL FK -> projects
+- `sector_id` UUID NULL FK -> sectors
+- `requesting_entity_id` UUID NOT NULL FK -> requesting_entities
+- `notes` TEXT NULL
+- `created_by_user_id`, `updated_by_user_id` UUID NOT NULL FK -> users
+- `created_by_device_id`, `updated_by_device_id` UUID NULL FK -> devices
+- `version` INTEGER NOT NULL default 1 (optimistic concurrency)
+- `deleted_at` TIMESTAMPTZ NULL, `deleted_by_user_id` UUID NULL FK -> users
+- `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
+- Indexes: permit_number, permit_date desc, project/sector/requesting_entity/created_by/deleted_at/created_at
+
+### disbursement_items
+- `id` UUID PK
+- `permit_id` UUID NOT NULL FK -> disbursement_permits ON DELETE CASCADE
+- `line_number` INTEGER NOT NULL >= 1, UNIQUE(permit_id, line_number)
+- `item_name` TEXT NOT NULL
+- `quantity` NUMERIC(14,3) NULL (optional; no invented mandatory business rule)
+- `unit_id` UUID NULL FK -> units
+- `unit_text` TEXT NULL
+- `notes` TEXT NULL
+- `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
+
 ## Not Implemented Yet
-- Permit/item/reference data tables
 - Sync/idempotency tables
 - SQLite local schema (Phase 4)

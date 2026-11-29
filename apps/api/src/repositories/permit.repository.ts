@@ -1,0 +1,351 @@
+import { query, withTransaction } from "@disbursement/database";
+import type { PoolClient } from "@disbursement/database";
+import { writeAuditLogWithClient } from "./audit.repository";
+
+export interface PermitItemRow {
+  id: string;
+  permit_id: string;
+  line_number: number;
+  item_name: string;
+  quantity: number | null;
+  unit_id: string | null;
+  unit_text: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PermitRow {
+  id: string;
+  permit_number: string;
+  permit_date: string;
+  project_id: string;
+  sector_id: string | null;
+  requesting_entity_id: string;
+  notes: string | null;
+  created_by_user_id: string;
+  updated_by_user_id: string;
+  created_by_device_id: string | null;
+  updated_by_device_id: string | null;
+  version: number;
+  deleted_at: string | null;
+  deleted_by_user_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PermitListRow extends PermitRow {
+  project_name: string;
+  sector_name: string | null;
+  requesting_entity_name: string;
+  creator_display_name: string;
+  item_count: number;
+}
+
+export interface PermitDetail extends PermitListRow {
+  items: PermitItemRow[];
+}
+
+export interface CreatePermitInput {
+  permitNumber: string;
+  permitDate: string;
+  projectId: string;
+  sectorId?: string | null;
+  requestingEntityId: string;
+  notes?: string | null;
+  items: Array<{
+    itemName: string;
+    quantity?: number | null;
+    unitId?: string | null;
+    unitText?: string | null;
+    notes?: string | null;
+  }>;
+  userId: string;
+  deviceId?: string | null;
+}
+
+export interface UpdatePermitInput extends CreatePermitInput {
+  version: number;
+}
+
+function mapItemParams(permitId: string, items: CreatePermitInput["items"]) {
+  return items.map((item, idx) => ({
+    permitId,
+    lineNumber: idx + 1,
+    itemName: item.itemName,
+    quantity: item.quantity ?? null,
+    unitId: item.unitId ?? null,
+    unitText: item.unitText ?? null,
+    notes: item.notes ?? null,
+  }));
+}
+
+async function insertItems(client: PoolClient, permitId: string, items: CreatePermitInput["items"]) {
+  const mapped = mapItemParams(permitId, items);
+  for (const item of mapped) {
+    await client.query(
+      `INSERT INTO disbursement_items
+        (permit_id, line_number, item_name, quantity, unit_id, unit_text, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [item.permitId, item.lineNumber, item.itemName, item.quantity, item.unitId, item.unitText, item.notes],
+    );
+  }
+}
+
+async function getPermitItems(client: PoolClient | null, permitId: string): Promise<PermitItemRow[]> {
+  const sql = `SELECT id, permit_id, line_number, item_name, quantity::float AS quantity, unit_id, unit_text, notes, created_at, updated_at
+               FROM disbursement_items WHERE permit_id = $1 ORDER BY line_number ASC`;
+  const res = client ? await client.query<PermitItemRow>(sql, [permitId]) : await query<PermitItemRow>(sql, [permitId]);
+  return res.rows;
+}
+
+const DETAIL_SELECT = `
+  SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.project_id, p.sector_id,
+         p.requesting_entity_id, p.notes, p.created_by_user_id, p.updated_by_user_id,
+         p.created_by_device_id, p.updated_by_device_id, p.version, p.deleted_at, p.deleted_by_user_id,
+         p.created_at, p.updated_at,
+         pr.name AS project_name,
+         s.name AS sector_name,
+         re.name AS requesting_entity_name,
+         u.display_name AS creator_display_name,
+         (SELECT COUNT(*)::int FROM disbursement_items di WHERE di.permit_id = p.id) AS item_count
+  FROM disbursement_permits p
+  JOIN projects pr ON pr.id = p.project_id
+  LEFT JOIN sectors s ON s.id = p.sector_id
+  JOIN requesting_entities re ON re.id = p.requesting_entity_id
+  JOIN users u ON u.id = p.created_by_user_id
+`;
+
+function permitSnapshot(detail: PermitDetail) {
+  return {
+    id: detail.id,
+    permitNumber: detail.permit_number,
+    permitDate: detail.permit_date,
+    projectId: detail.project_id,
+    sectorId: detail.sector_id,
+    requestingEntityId: detail.requesting_entity_id,
+    notes: detail.notes,
+    version: detail.version,
+    deletedAt: detail.deleted_at,
+    items: detail.items.map((i) => ({
+      lineNumber: i.line_number,
+      itemName: i.item_name,
+      quantity: i.quantity,
+      unitId: i.unit_id,
+      unitText: i.unit_text,
+      notes: i.notes,
+    })),
+  };
+}
+
+export async function createPermit(input: CreatePermitInput): Promise<PermitDetail> {
+  return withTransaction(async (client) => {
+    const permitRes = await client.query<PermitRow>(
+      `INSERT INTO disbursement_permits
+        (permit_number, permit_date, project_id, sector_id, requesting_entity_id, notes,
+         created_by_user_id, updated_by_user_id, created_by_device_id, updated_by_device_id, version)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,1)
+       RETURNING *`,
+      [
+        input.permitNumber,
+        input.permitDate,
+        input.projectId,
+        input.sectorId ?? null,
+        input.requestingEntityId,
+        input.notes ?? null,
+        input.userId,
+        input.deviceId ?? null,
+      ],
+    );
+    const permit = permitRes.rows[0];
+    if (!permit) throw new Error("Failed to create permit");
+    await insertItems(client, permit.id, input.items);
+    const detail = await getPermitDetailByIdWithClient(client, permit.id);
+    if (!detail) throw new Error("Failed to load created permit");
+
+    await writeAuditLogWithClient(client, {
+      userId: input.userId,
+      deviceId: input.deviceId ?? null,
+      action: "permit.created",
+      entityType: "disbursement_permit",
+      entityId: detail.id,
+      metadata: { after: permitSnapshot(detail) },
+    });
+
+    return detail;
+  });
+}
+
+export async function getPermitDetailById(id: string): Promise<PermitDetail | null> {
+  const res = await query<PermitListRow>(`${DETAIL_SELECT} WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
+  const row = res.rows[0];
+  if (!row) return null;
+  const items = await getPermitItems(null, id);
+  return { ...row, items };
+}
+
+async function getPermitDetailByIdWithClient(client: PoolClient, id: string): Promise<PermitDetail | null> {
+  const res = await client.query<PermitListRow>(`${DETAIL_SELECT} WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
+  const row = res.rows[0];
+  if (!row) return null;
+  const items = await getPermitItems(client, id);
+  return { ...row, items };
+}
+
+export interface PermitListFilters {
+  q?: string;
+  permitNumber?: string;
+  projectId?: string;
+  sectorId?: string;
+  requestingEntityId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  includeDeleted?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export async function listPermits(filters: PermitListFilters): Promise<{ rows: PermitListRow[]; total: number }> {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
+  if (filters.permitNumber) { params.push(`%${filters.permitNumber}%`); where.push(`p.permit_number ILIKE $${params.length}`); }
+  if (filters.q) {
+    params.push(`%${filters.q}%`);
+    where.push(`(p.permit_number ILIKE $${params.length} OR pr.name ILIKE $${params.length} OR re.name ILIKE $${params.length})`);
+  }
+  if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
+  if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
+  if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
+  if (filters.dateFrom) { params.push(filters.dateFrom); where.push(`p.permit_date >= $${params.length}`); }
+  if (filters.dateTo) { params.push(filters.dateTo); where.push(`p.permit_date <= $${params.length}`); }
+  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const limit = Math.min(Math.max(filters.limit ?? 50, 1), 200);
+  const offset = Math.max(filters.offset ?? 0, 0);
+
+  const countRes = await query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count
+     FROM disbursement_permits p
+     JOIN projects pr ON pr.id = p.project_id
+     LEFT JOIN sectors s ON s.id = p.sector_id
+     JOIN requesting_entities re ON re.id = p.requesting_entity_id
+     ${whereSql}`,
+    params,
+  );
+  const total = Number(countRes.rows[0]?.count ?? 0);
+  const dataParams = [...params, limit, offset];
+  const dataRes = await query<PermitListRow>(
+    `${DETAIL_SELECT} ${whereSql} ORDER BY p.permit_date DESC, p.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    dataParams,
+  );
+  return { rows: dataRes.rows, total };
+}
+
+export type UpdatePermitResult =
+  | { ok: true; permit: PermitDetail }
+  | { ok: false; reason: "not_found" | "conflict"; current?: PermitDetail };
+
+export async function updatePermit(id: string, input: UpdatePermitInput): Promise<UpdatePermitResult> {
+  return withTransaction(async (client) => {
+    const currentRes = await client.query<PermitRow>(
+      `SELECT * FROM disbursement_permits WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
+      [id],
+    );
+    const current = currentRes.rows[0];
+    if (!current) return { ok: false, reason: "not_found" };
+    if (current.version !== input.version) {
+      const currentDetail = await getPermitDetailByIdWithClient(client, id);
+      return { ok: false, reason: "conflict", current: currentDetail ?? undefined };
+    }
+
+    const beforeDetail = await getPermitDetailByIdWithClient(client, id);
+
+    const updatedRes = await client.query<PermitRow>(
+      `UPDATE disbursement_permits SET
+         permit_number = $2,
+         permit_date = $3,
+         project_id = $4,
+         sector_id = $5,
+         requesting_entity_id = $6,
+         notes = $7,
+         updated_by_user_id = $8,
+         updated_by_device_id = $9,
+         version = version + 1,
+         updated_at = NOW()
+       WHERE id = $1 AND version = $10
+       RETURNING *`,
+      [
+        id,
+        input.permitNumber,
+        input.permitDate,
+        input.projectId,
+        input.sectorId ?? null,
+        input.requestingEntityId,
+        input.notes ?? null,
+        input.userId,
+        input.deviceId ?? null,
+        input.version,
+      ],
+    );
+    const updated = updatedRes.rows[0];
+    if (!updated) {
+      const currentDetail = await getPermitDetailByIdWithClient(client, id);
+      return { ok: false, reason: "conflict", current: currentDetail ?? undefined };
+    }
+
+    await client.query(`DELETE FROM disbursement_items WHERE permit_id = $1`, [id]);
+    await insertItems(client, id, input.items);
+    const detail = await getPermitDetailByIdWithClient(client, id);
+    if (!detail) throw new Error("Failed to load updated permit");
+
+    await writeAuditLogWithClient(client, {
+      userId: input.userId,
+      deviceId: input.deviceId ?? null,
+      action: "permit.updated",
+      entityType: "disbursement_permit",
+      entityId: id,
+      metadata: {
+        before: beforeDetail ? permitSnapshot(beforeDetail) : null,
+        after: permitSnapshot(detail),
+      },
+    });
+
+    return { ok: true, permit: detail };
+  });
+}
+
+export async function softDeletePermit(id: string, userId: string, deviceId?: string | null): Promise<PermitDetail | null> {
+  return withTransaction(async (client) => {
+    const before = await getPermitDetailByIdWithClient(client, id);
+    if (!before) return null;
+    const res = await client.query<PermitRow>(
+      `UPDATE disbursement_permits
+       SET deleted_at = NOW(), deleted_by_user_id = $2, updated_by_user_id = $2, updated_by_device_id = $3, updated_at = NOW(), version = version + 1
+       WHERE id = $1 AND deleted_at IS NULL
+       RETURNING *`,
+      [id, userId, deviceId ?? null],
+    );
+    if (!res.rows[0]) return null;
+    const detailRes = await client.query<PermitListRow>(`${DETAIL_SELECT} WHERE p.id = $1`, [id]);
+    const row = detailRes.rows[0];
+    if (!row) return null;
+    const items = await getPermitItems(client, id);
+    const detail = { ...row, items };
+
+    await writeAuditLogWithClient(client, {
+      userId,
+      deviceId: deviceId ?? null,
+      action: "permit.deleted",
+      entityType: "disbursement_permit",
+      entityId: id,
+      metadata: { before: permitSnapshot(before), after: { deletedAt: detail.deleted_at, version: detail.version } },
+    });
+
+    return detail;
+  });
+}
+
+export async function getPermitByIdRaw(id: string): Promise<PermitRow | null> {
+  const res = await query<PermitRow>(`SELECT * FROM disbursement_permits WHERE id = $1 LIMIT 1`, [id]);
+  return res.rows[0] ?? null;
+}

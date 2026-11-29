@@ -1,5 +1,7 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 
+export type { PoolClient };
+
 let pool: Pool | undefined;
 
 export interface DatabaseConfig {

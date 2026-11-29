@@ -4,18 +4,20 @@ Digital Disbursement & Gate Movement Management System.
 
 ## Current Status
 
-**Phase 2 (Database & Authentication) — implemented locally; pending external Wasmer deployment verification.**
+**Phase 3 (Core Business Modules) — implemented locally; pending external Wasmer deployment verification.**
 
 Implemented:
-- Monorepo scaffold (web/api/desktop/packages)
-- PostgreSQL client, migration runner, migration tracking
-- Initial auth schema: `users`, `devices`, `sessions`, `audit_logs`
-- Auth API: login/logout/me, session cookie + Bearer support, rate limiting, protected routes
-- Device registration endpoint
-- Bootstrap admin script (idempotent, env-based)
-- API tests (vitest/supertest) for DB config, migrations, auth, sessions, devices, bootstrap
+- Phase 1 scaffold + Phase 2 auth/db foundation
+- Migration `002_business_core.sql`: projects, sectors, requesting_entities, units, disbursement_permits, disbursement_items
+- Reference data CRUD API/UI (projects/sectors/requesting entities/units) with soft delete/deactivate and audit
+- Permit create/list/detail/update/soft-delete APIs with atomic permit+items transactions
+- Optimistic concurrency (`version`) with 409 `VERSION_CONFLICT`
+- Audit logging for permit create/update/delete and reference data changes (before/after snapshots in metadata)
+- Arabic RTL web UI: Login, Dashboard, New Permit, Data View, Reference Data, Audit History
+- Permit form behaviors: 2 initial rows, add/remove rows, Tab from permit number to first item name, notes skipped in tab nav, Shift+Enter submit, duplicate submit guard, clear permit number on create success, date/sector persistence, default requesting entity `ورشة الموقع` when present
+- API tests (Vitest/Supertest) covering Phase 2 + Phase 3 acceptance scenarios
 
-Not implemented yet: permit/business modules, SQLite offline storage, sync, Excel, production deployment.
+Not implemented yet: SQLite offline storage, sync/outbox/conflict UI, Excel import/export, production deployment.
 
 ## Prerequisites
 - Node.js >= 20 (tested with Node 22.x)

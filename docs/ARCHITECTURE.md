@@ -68,15 +68,15 @@ Business-critical system for registering, reviewing, auditing, and synchronizing
 - Rate limiting for login, secure headers, CORS restrictions, parameterized queries/safe ORM.
 - No secrets in repo or `NEXT_PUBLIC_*`.
 
-## 11. Open Decisions (Owner Confirmation Required)
-- Serial uniqueness rule business meaning (no DB uniqueness - confirmed; any additional business warning behavior TBD)
+## 11. Open Decisions / Phase 3 Assumptions (Owner Confirmation Required)
+- Serial uniqueness rule business meaning (no DB uniqueness - confirmed; no extra warning behavior implemented in Phase 3)
 - Sync mode automatic/manual/hybrid (spec says automatic on reconnect + manual retry; confirm)
-- Edit/correction/deletion policy details and permissions
+- Edit/correction/deletion policy details and permissions (Phase 3: authenticated users can edit/soft-delete; no fine-grained RBAC)
 - Excel import template/column schema
 - Conflict resolution workflow
 - Auth method for initial rollout and future roles/account management
-- Exact item fields/mandatory status/tab order
-- Notes multiline/single-line behavior with SHIFT+ENTER
+- Exact item fields/mandatory status/tab order (Phase 3 assumption: `item_name` required; `quantity` optional numeric; `unit_id` optional reference to units; `unit_text` optional; `notes` optional; line order preserved. No quantities/financial calculations invented as mandatory rules.)
+- Notes multiline/single-line behavior with SHIFT+ENTER (Phase 3: permit notes is multiline textarea but skipped in Tab; Shift+Enter submits form globally)
 - Backend deployment model on Vercel if Express serverless constraints block Wasmer connectivity
 
 ## 12. Phase 1 Implementation Notes
@@ -92,3 +92,10 @@ Business-critical system for registering, reviewing, auditing, and synchronizing
 - Device registration: authenticated endpoint, per-user device ownership conflict protection, `x-device-id` context resolution.
 - Tests: vitest/supertest integration tests pass against isolated local PostgreSQL 18 test cluster.
 - Vercel/Wasmer: Express handler compatible; Wasmer connectivity not verified (no credentials). Rate limiter is in-memory per instance (serverless limitation documented).
+
+## 14. Phase 3 Implementation Notes
+- Migration `002_business_core.sql` adds reference data and permit tables. Paper permit number has no unique constraint.
+- Permit+items writes are atomic via DB transactions. Optimistic concurrency enforced by `version`; stale updates return 409.
+- Audit logs capture create/update/delete for permits and reference data; permit updates include before/after snapshots. No secrets stored.
+- Web UI uses Next.js app router, Arabic RTL, Tailwind; AppShell + PermitForm components; accessible action buttons alongside right-click context menu.
+- Assumptions documented in section 11 for fields/permissions not explicitly specified.

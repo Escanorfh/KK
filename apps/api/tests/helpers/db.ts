@@ -18,7 +18,18 @@ export async function migrateTestDb(): Promise<void> {
 
 export async function resetDb(): Promise<void> {
   await getPool().query(`
-    TRUNCATE TABLE audit_logs, sessions, devices, users RESTART IDENTITY CASCADE;
+    TRUNCATE TABLE
+      disbursement_items,
+      disbursement_permits,
+      units,
+      requesting_entities,
+      sectors,
+      projects,
+      audit_logs,
+      sessions,
+      devices,
+      users
+    RESTART IDENTITY CASCADE;
   `);
 }
 
