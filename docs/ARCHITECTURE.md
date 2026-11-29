@@ -1,7 +1,7 @@
-# Architecture Decisions (Phase 0/1)
+# Architecture Decisions
 
 ## Status
-Living document. Updated during implementation. Items marked **PROPOSED** require owner confirmation before being treated as final.
+Living document. Updated through Phase 4 implementation. Items marked **PROPOSED** require owner confirmation before being treated as final.
 
 ## 1. System Purpose
 Business-critical system for registering, reviewing, auditing, and synchronizing outgoing gate movements based on physical paper disbursement permits (أذونات صرف). Not a generic inventory system.
@@ -47,12 +47,14 @@ Business-critical system for registering, reviewing, auditing, and synchronizing
 - Every record must preserve user ID, device ID, creation timestamp, last modification timestamp, and sync state where applicable.
 - Audit events immutable through normal operations. No secrets/hashes in audit data.
 
-## 8. Offline/Sync (PROPOSED details)
-- Durable SQLite outbox in same local transaction as business data.
-- Stable operation IDs and idempotency keys.
-- Sync states: `local_pending`, `sync_in_progress`, `synced`, `sync_failed`, `conflict_detected` (PROPOSED).
-- No silent overwrite on conflicts; preserve local and server versions; controlled resolution workflow.
-- Automatic sync on connectivity restoration + manual retry.
+## 8. Offline/Sync (Implemented - Phase 4)
+- Desktop SQLite DB in Electron `userData/data/disbursement.sqlite`; WAL, FK ON, versioned migrations.
+- Durable outbox in same SQLite transaction as local permit/item write. Statuses: `pending`, `processing`, `synced`, `conflict`, `failed`.
+- Stable operation UUID + idempotency key per outbox op. Local coalescing: unsynced create edits update create payload; unsynced create delete removes pending create; synced-record edits coalesce pending update.
+- Sync protocol: bounded HTTP push/pull suitable for Vercel serverless. Push returns per-op results; pull returns unified `sync_seq` cursor feed.
+- Server idempotency: persistent `sync_idempotency_records` unique on `(user_id, device_id, idempotency_key)`; apply+record in same transaction.
+- Conflicts: stale `baseVersion` yields explicit conflict with server snapshot; local conflict record preserved; no silent overwrite. Sync Center supports keep-server or reapply-local-as-new-update on current server version.
+- Automatic sync: startup, login, after local write, online event, periodic while active; manual Sync Now. No overlapping runs.
 
 ## 9. Vercel Serverless Constraints
 - No in-memory persistent state, no local persistent files, no long-running background workers, no process-level queues.
@@ -68,16 +70,14 @@ Business-critical system for registering, reviewing, auditing, and synchronizing
 - Rate limiting for login, secure headers, CORS restrictions, parameterized queries/safe ORM.
 - No secrets in repo or `NEXT_PUBLIC_*`.
 
-## 11. Open Decisions / Phase 3 Assumptions (Owner Confirmation Required)
-- Serial uniqueness rule business meaning (no DB uniqueness - confirmed; no extra warning behavior implemented in Phase 3)
-- Sync mode automatic/manual/hybrid (spec says automatic on reconnect + manual retry; confirm)
-- Edit/correction/deletion policy details and permissions (Phase 3: authenticated users can edit/soft-delete; no fine-grained RBAC)
-- Excel import template/column schema
-- Conflict resolution workflow
-- Auth method for initial rollout and future roles/account management
-- Exact item fields/mandatory status/tab order (Phase 3 assumption: `item_name` required; `quantity` optional numeric; `unit_id` optional reference to units; `unit_text` optional; `notes` optional; line order preserved. No quantities/financial calculations invented as mandatory rules.)
-- Notes multiline/single-line behavior with SHIFT+ENTER (Phase 3: permit notes is multiline textarea but skipped in Tab; Shift+Enter submits form globally)
-- Backend deployment model on Vercel if Express serverless constraints block Wasmer connectivity
+## 11. Open Decisions / Remaining Assumptions
+- Serial uniqueness rule business meaning (no DB uniqueness - confirmed; no extra warning behavior implemented).
+- Edit/correction/deletion policy details and permissions (Phases 3-4: authenticated users can edit/soft-delete; no fine-grained RBAC).
+- Excel import template/column schema.
+- Conflict resolution beyond current Sync Center actions (keep server / reapply local as new update).
+- Auth method for future roles/account management and password reset/admin flows.
+- Exact item fields/mandatory status/tab order (Phase 3 assumption remains: `item_name` required; `quantity` optional numeric; `unit_id` optional reference to units; `unit_text` optional; `notes` optional).
+- Backend deployment model on Vercel if Wasmer connectivity/pooling constraints block production use.
 
 ## 12. Phase 1 Implementation Notes
 - Created monorepo skeleton with npm workspaces.
@@ -98,4 +98,11 @@ Business-critical system for registering, reviewing, auditing, and synchronizing
 - Permit+items writes are atomic via DB transactions. Optimistic concurrency enforced by `version`; stale updates return 409.
 - Audit logs capture create/update/delete for permits and reference data; permit updates include before/after snapshots. No secrets stored.
 - Web UI uses Next.js app router, Arabic RTL, Tailwind; AppShell + PermitForm components; accessible action buttons alongside right-click context menu.
-- Assumptions documented in section 11 for fields/permissions not explicitly specified.
+
+## 15. Phase 4 Implementation Notes
+- Migration `003_sync.sql` adds `sync_change_seq`, per-table `sync_seq` + bump triggers, `sync_idempotency_records`, and `sync_device_checkpoints`.
+- Sync API: `POST /api/sync/push` (bounded batch, per-op idempotent, per-op result, device ownership check) and `GET /api/sync/pull` (unified cursor feed). Auth login now returns raw `token` for desktop secure storage.
+- Electron desktop: SQLite in `userData`, narrow validated IPC via preload, `safeStorage`-encrypted token file, SyncEngine with startup/login/local-write/online/periodic/manual triggers and no-overlap guard.
+- Web UI: desktop-aware `apiFetch` routes permit/ref-data reads and local writes through IPC when `window.desktop.isDesktop`; Sync Center page shows statuses, outbox, conflicts, and resolution actions.
+- Reference data admin is online-only in desktop mode; cached reference data used for offline permit entry.
+- Tests: desktop Vitest covers SQLite init/migrations/persistence/outbox/coalescing/conflicts/sync engine retry/cursor/auth-expiry/account scoping; API Vitest covers push idempotency/concurrency/conflicts/partial batch/pull cursor. Workspace typecheck/build pass.

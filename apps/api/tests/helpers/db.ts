@@ -19,6 +19,8 @@ export async function migrateTestDb(): Promise<void> {
 export async function resetDb(): Promise<void> {
   await getPool().query(`
     TRUNCATE TABLE
+      sync_idempotency_records,
+      sync_device_checkpoints,
       disbursement_items,
       disbursement_permits,
       units,

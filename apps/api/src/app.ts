@@ -10,6 +10,7 @@ import { deviceRouter } from "./routes/device.routes";
 import { referenceDataRouter } from "./routes/reference-data.routes";
 import { permitsRouter } from "./routes/permits.routes";
 import { auditRouter } from "./routes/audit.routes";
+import { syncRouter } from "./routes/sync.routes";
 
 export const app = express();
 
@@ -34,6 +35,7 @@ app.use(deviceRouter);
 app.use(referenceDataRouter);
 app.use(permitsRouter);
 app.use(auditRouter);
+app.use(syncRouter);
 
 app.use((_req, res) => {
   res.status(404).json({

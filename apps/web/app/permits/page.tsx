@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { Card, CardBody, Button, Input, Select, Alert } from "@/components/ui";
+import { Card, CardBody, Button, Input, Select, Alert, Badge } from "@/components/ui";
 import { apiFetch, getErrorMessage } from "@/lib/api";
 import type { Permit, ReferenceData } from "@/lib/types";
 
@@ -77,6 +77,20 @@ export default function PermitsPage() {
     setMenu({ x: e.clientX, y: e.clientY, permit });
   }
 
+  function syncBadge(state?: string | null) {
+    const map: Record<string, { label: string; tone: "neutral" | "warn" | "ok" | "danger" }> = {
+      pending_create: { label: "محفوظ محليًا - بانتظار المزامنة", tone: "warn" },
+      pending_update: { label: "تعديل محلي - بانتظار المزامنة", tone: "warn" },
+      pending_delete: { label: "حذف محلي - بانتظار المزامنة", tone: "warn" },
+      synced: { label: "تمت المزامنة", tone: "ok" },
+      conflict: { label: "تعارض - يحتاج مراجعة", tone: "danger" },
+      failed: { label: "فشل مزامنة", tone: "danger" },
+    };
+    if (!state) return <span className="text-slate-400">—</span>;
+    const item = map[state] ?? { label: state, tone: "neutral" as const };
+    return <Badge tone={item.tone}>{item.label}</Badge>;
+  }
+
   return (
     <AppShell title="عرض بيانات الأذونات" actions={<Button onClick={() => router.push("/permits/new")}>إذن جديد</Button>}>
       {error && <div className="mb-4"><Alert type="error" message={error} /></div>}
@@ -121,6 +135,7 @@ export default function PermitsPage() {
                     <th className="text-right py-2 px-2">القطاع</th>
                     <th className="text-right py-2 px-2">جهة الطلب</th>
                     <th className="text-right py-2 px-2">عدد الأصناف</th>
+                    <th className="text-right py-2 px-2">حالة المزامنة</th>
                     <th className="text-right py-2 px-2">المنشئ</th>
                     <th className="text-right py-2 px-2">وقت الإنشاء</th>
                     <th className="text-right py-2 px-2">إجراءات</th>
@@ -135,6 +150,7 @@ export default function PermitsPage() {
                       <td className="py-2 px-2">{p.sector_name ?? "—"}</td>
                       <td className="py-2 px-2">{p.requesting_entity_name}</td>
                       <td className="py-2 px-2">{p.item_count}</td>
+                      <td className="py-2 px-2">{syncBadge(p.sync_state)}</td>
                       <td className="py-2 px-2">{p.creator_display_name}</td>
                       <td className="py-2 px-2" dir="ltr">{new Date(p.created_at).toLocaleString("ar-EG")}</td>
                       <td className="py-2 px-2">

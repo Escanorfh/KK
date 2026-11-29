@@ -12,14 +12,135 @@ export class ApiError extends Error {
   }
 }
 
-export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+declare global {
+  interface Window {
+    desktop?: any;
+  }
+}
+
+export function isDesktop(): boolean {
+  return typeof window !== "undefined" && Boolean(window.desktop?.isDesktop);
+}
+
+function normalizePermit(p: any) {
+  if (!p) return p;
+  // Ensure web components can read both snake_case (server) and local shape
+  return {
+    ...p,
+    permit_number: p.permit_number ?? p.permitNumber,
+    permit_date: p.permit_date ?? p.permitDate,
+    project_id: p.project_id ?? p.projectId,
+    sector_id: p.sector_id ?? p.sectorId,
+    requesting_entity_id: p.requesting_entity_id ?? p.requestingEntityId,
+    created_at: p.created_at ?? p.createdAt,
+    updated_at: p.updated_at ?? p.updatedAt,
+    deleted_at: p.deleted_at ?? p.deletedAt,
+    created_by_user_id: p.created_by_user_id ?? p.createdByUserId,
+    updated_by_user_id: p.updated_by_user_id ?? p.updatedByUserId,
+    version: p.version ?? p.server_version ?? p.base_server_version ?? 1,
+    sync_state: p.sync_state ?? p.syncState,
+    last_sync_error: p.last_sync_error ?? p.lastSyncError,
+    items: Array.isArray(p.items) ? p.items.map((it: any) => ({
+      ...it,
+      item_name: it.item_name ?? it.itemName,
+      unit_id: it.unit_id ?? it.unitId,
+      unit_text: it.unit_text ?? it.unitText,
+      line_number: it.line_number ?? it.lineNumber,
+      permit_id: it.permit_id ?? it.permitId,
+    })) : p.items,
+  };
+}
+
+async function desktopFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+  const body = init.body ? JSON.parse(String(init.body)) : undefined;
+  const d = window.desktop;
+
+  // Auth
+  if (path === "/api/auth/me" && method === "GET") {
+    const session = await d.auth.getSession();
+    if (!session?.user) throw new ApiError(401, "UNAUTHORIZED", "يجب تسجيل الدخول للوصول إلى هذا المورد");
+    return { user: session.user, session: { id: "local", expiresAt: null }, device: { deviceUuid: session.deviceUuid } } as T;
+  }
+  if (path === "/api/auth/login" && method === "POST") {
+    const res = await serverFetch<any>(path, init);
+    if (res?.token) {
+      await d.auth.setSession({ token: res.token, user: res.user, device: res.device });
+    }
+    return res as T;
+  }
+  if (path === "/api/auth/logout" && method === "POST") {
+    try { await serverFetch<any>(path, init); } catch {}
+    await d.auth.clearSession();
+    return { ok: true } as T;
+  }
+
+  // Permits
+  const permitMatch = path.match(/^\/api\/permits\/([^/?]+)(\/audit)?(?:\?.*)?$/);
+  if (path.startsWith("/api/permits") && method === "GET" && !permitMatch) {
+    const u = new URL(path, "http://local");
+    const filters = Object.fromEntries(u.searchParams.entries());
+    const res = await d.permits.list(filters);
+    return { ...res, data: (res.data ?? []).map(normalizePermit) } as T;
+  }
+  if (permitMatch && !permitMatch[2] && method === "GET") {
+    const res = await d.permits.get(permitMatch[1]);
+    if (!res) throw new ApiError(404, "NOT_FOUND", "السجل غير موجود");
+    return { data: normalizePermit(res) } as T;
+  }
+  if (path === "/api/permits" && method === "POST") {
+    const res = await d.permits.create(body);
+    return { data: normalizePermit(res.permit ?? res.data ?? res) } as T;
+  }
+  if (permitMatch && !permitMatch[2] && method === "PUT") {
+    const res = await d.permits.update(permitMatch[1], body);
+    return { data: normalizePermit(res.permit ?? res.data ?? res) } as T;
+  }
+  if (permitMatch && !permitMatch[2] && method === "DELETE") {
+    await d.permits.remove(permitMatch[1]);
+    return { data: { ok: true } } as T;
+  }
+  if (permitMatch && permitMatch[2] && method === "GET") {
+    // audit - try server if online, else return empty
+    try { return await serverFetch<T>(path, init); } catch { return { data: [] } as T; }
+  }
+
+  // Reference data reads from local cache in desktop
+  const refMatch = path.match(/^\/api\/reference-data\/(projects|sectors|requesting-entities|units)(?:\/([^/?]+))?(?:\?.*)?$/);
+  if (refMatch && method === "GET") {
+    const rawKind = refMatch[1] ?? "";
+    const key = rawKind === "requesting-entities" ? "requesting_entities" : rawKind;
+    const res = await d.refData.list(key);
+    const data = (res.data ?? []).filter((r: any) => r.is_active === 1 || r.is_active === true).map((r: any) => ({
+      id: r.id, name: r.name, is_active: Boolean(r.is_active), deleted_at: r.deleted_at,
+    }));
+    return { data } as T;
+  }
+  if (refMatch && (method === "POST" || method === "PUT" || method === "DELETE")) {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      throw new ApiError(503, "OFFLINE", "إدارة البيانات المرجعية غير متاحة أثناء عدم الاتصال في هذه المرحلة");
+    }
+    return serverFetch<T>(path, init);
+  }
+
+  // Sync endpoints
+  if (path === "/api/sync/status" && method === "GET") return d.sync.status() as Promise<T>;
+  if (path === "/api/sync/now" && method === "POST") return d.sync.now() as Promise<T>;
+  if (path === "/api/sync/conflicts" && method === "GET") return d.conflicts.list() as Promise<T>;
+
+  // fallback to server
+  return serverFetch<T>(path, init);
+}
+
+async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "include" });
+  } catch {
+    throw new ApiError(503, "NETWORK_ERROR", "تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.");
+  }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
@@ -27,6 +148,11 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     throw new ApiError(res.status, err?.code ?? "UNKNOWN_ERROR", err?.message ?? "حدث خطأ غير متوقع", err?.details);
   }
   return data as T;
+}
+
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (isDesktop()) return desktopFetch<T>(path, init);
+  return serverFetch<T>(path, init);
 }
 
 export function getErrorMessage(err: unknown): string {

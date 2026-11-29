@@ -1,5 +1,90 @@
-import { app, BrowserWindow } from "electron";
-import * as path from "path";
+import { app, BrowserWindow, ipcMain, net } from "electron";
+import * as path from "node:path";
+import crypto from "node:crypto";
+import { openDatabase, getMeta, setMeta, getSyncMeta, type SqliteDb } from "./db/index";
+import { createLocalPermit, updateLocalPermit, deleteLocalPermit, listLocalPermits, getLocalPermit } from "./db/local-permits";
+import { listOutboxOperations, getOutboxCounts } from "./db/outbox";
+import { listConflicts, resolveConflictKeepServer, resolveConflictApplyLocal } from "./db/sync-apply";
+import { SyncEngine, type SyncAuth } from "./sync/engine";
+import { saveToken, loadToken, clearToken } from "./secure-store";
+
+let db: SqliteDb | null = null;
+let syncEngine: SyncEngine | null = null;
+let mainWindow: BrowserWindow | null = null;
+
+function getDb(): SqliteDb {
+  if (!db) throw new Error("DB_NOT_INITIALIZED");
+  return db;
+}
+
+function getApiBase(): string {
+  return process.env.DESKTOP_API_URL || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+}
+
+function getCurrentUserId(): string | null {
+  return getMeta(getDb(), "current_user_id");
+}
+
+function getDeviceUuid(): string {
+  const d = getDb();
+  let id = getMeta(d, "device_uuid");
+  if (!id) {
+    id = crypto.randomUUID();
+    setMeta(d, "device_uuid", id);
+  }
+  return id;
+}
+
+async function getAuth(): Promise<SyncAuth | null> {
+  const token = loadToken();
+  const userId = getCurrentUserId();
+  const deviceUuid = getDeviceUuid();
+  if (!token || !userId) return null;
+  return { token, userId, deviceUuid };
+}
+
+function ensureUserScope(userId: unknown): string {
+  const current = getCurrentUserId();
+  if (typeof userId === "string" && userId) {
+    if (current && current !== userId) throw new Error("ACCOUNT_MISMATCH");
+    return userId;
+  }
+  if (!current) throw new Error("NO_SESSION");
+  return current;
+}
+
+function validateId(id: unknown): string {
+  if (typeof id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(id)) throw new Error("INVALID_ID");
+  return id;
+}
+
+function validatePermitInput(input: any) {
+  if (!input || typeof input !== "object") throw new Error("INVALID_INPUT");
+  const permitNumber = String(input.permitNumber ?? "").trim();
+  const permitDate = String(input.permitDate ?? "").trim();
+  const projectId = String(input.projectId ?? "").trim();
+  const requestingEntityId = String(input.requestingEntityId ?? "").trim();
+  if (!permitNumber || !permitDate || !projectId || !requestingEntityId) throw new Error("INVALID_INPUT");
+  if (!Array.isArray(input.items) || input.items.length < 1) throw new Error("INVALID_INPUT");
+  const items = input.items.map((it: any) => ({
+    id: typeof it?.id === "string" ? it.id : undefined,
+    itemName: String(it?.itemName ?? "").trim(),
+    quantity: it?.quantity === null || it?.quantity === undefined ? null : Number(it.quantity),
+    unitId: it?.unitId ?? null,
+    unitText: it?.unitText ?? null,
+    notes: it?.notes ?? null,
+  }));
+  if (items.some((it: any) => !it.itemName)) throw new Error("INVALID_INPUT");
+  return {
+    permitNumber,
+    permitDate,
+    projectId,
+    sectorId: input.sectorId ?? null,
+    requestingEntityId,
+    notes: input.notes ?? null,
+    items,
+  };
+}
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -9,8 +94,10 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
     },
   });
+  mainWindow = win;
 
   const devUrl = process.env.DESKTOP_WEB_URL ?? "http://localhost:3000";
   win.loadURL(devUrl).catch((err) => {
@@ -18,13 +105,204 @@ function createWindow() {
   });
 }
 
+function setupIpc() {
+  ipcMain.handle("desktop:info", async () => {
+    return {
+      version: app.getVersion(),
+      platform: process.platform,
+      deviceUuid: getDeviceUuid(),
+      apiBase: getApiBase(),
+      online: net.isOnline(),
+    };
+  });
+
+  ipcMain.handle("desktop:auth:setSession", async (_e, payload: any) => {
+    if (!payload || typeof payload !== "object") throw new Error("INVALID_INPUT");
+    const token = typeof payload.token === "string" ? payload.token : null;
+    const user = payload.user;
+    if (!user?.id) throw new Error("INVALID_INPUT");
+    const current = getCurrentUserId();
+    if (current && current !== user.id) {
+      // Account switch: keep local data but require explicit awareness. We scope by userId so no mixing.
+      // Clear active token/session meta for previous user context; do not delete outbox.
+      setMeta(getDb(), "last_account_switch_at", new Date().toISOString());
+      setMeta(getDb(), "previous_user_id", current);
+    }
+    if (token) saveToken(token);
+    setMeta(getDb(), "current_user_id", String(user.id));
+    setMeta(getDb(), "current_user_json", JSON.stringify({
+      id: user.id, username: user.username, displayName: user.displayName, role: user.role, status: user.status,
+    }));
+    if (payload.device?.deviceUuid) {
+      setMeta(getDb(), "device_uuid", String(payload.device.deviceUuid));
+      setMeta(getDb(), "device_db_id", String(payload.device.id ?? ""));
+    }
+    // upsert cached user
+    getDb().prepare(
+      `INSERT INTO cached_users (id, username, display_name, role, status, updated_at)
+       VALUES (?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(id) DO UPDATE SET username=excluded.username, display_name=excluded.display_name, role=excluded.role, status=excluded.status, updated_at=datetime('now')`,
+    ).run(user.id, user.username ?? "", user.displayName ?? "", user.role ?? "", user.status ?? "active");
+
+    // kick sync
+    void syncEngine?.syncNow("login");
+    return { ok: true };
+  });
+
+  ipcMain.handle("desktop:auth:clearSession", async () => {
+    clearToken();
+    // keep outbox and local data; clear active session pointers only
+    setMeta(getDb(), "current_session_cleared_at", new Date().toISOString());
+    // do not clear current_user_id? keep it for local scoped access? Better clear active auth but keep user scope for pending ops visibility
+    // "Pending local operations must not disappear when the session expires."
+    setMeta(getDb(), "auth_cleared", "1");
+    return { ok: true };
+  });
+
+  ipcMain.handle("desktop:auth:getSession", async () => {
+    const userJson = getMeta(getDb(), "current_user_json");
+    const user = userJson ? JSON.parse(userJson) : null;
+    const token = loadToken();
+    return {
+      user,
+      hasToken: Boolean(token),
+      deviceUuid: getDeviceUuid(),
+      currentUserId: getCurrentUserId(),
+    };
+  });
+
+  ipcMain.handle("desktop:permits:list", async (_e, filters: any) => {
+    const userId = getCurrentUserId();
+    if (!userId) return { data: [], total: 0 };
+    return listLocalPermits(getDb(), userId, filters && typeof filters === "object" ? filters : {});
+  });
+
+  ipcMain.handle("desktop:permits:get", async (_e, id: unknown) => {
+    const userId = getCurrentUserId();
+    if (!userId) return null;
+    return getLocalPermit(getDb(), validateId(id), userId);
+  });
+
+  ipcMain.handle("desktop:permits:create", async (_e, input: unknown) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const deviceUuid = getDeviceUuid();
+    const deviceDbId = getMeta(getDb(), "device_db_id");
+    const data = validatePermitInput(input);
+    const result = createLocalPermit(getDb(), { userId, deviceUuid, deviceDbId, input: data });
+    void syncEngine?.syncNow("local-write");
+    return result;
+  });
+
+  ipcMain.handle("desktop:permits:update", async (_e, payload: any) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const id = validateId(payload?.id);
+    const data = validatePermitInput(payload?.input);
+    const baseServerVersion = payload?.input?.version ?? payload?.input?.baseServerVersion ?? null;
+    const deviceUuid = getDeviceUuid();
+    const deviceDbId = getMeta(getDb(), "device_db_id");
+    const result = updateLocalPermit(getDb(), { id, userId, deviceUuid, deviceDbId, input: data, baseServerVersion });
+    void syncEngine?.syncNow("local-write");
+    return result;
+  });
+
+  ipcMain.handle("desktop:permits:delete", async (_e, payload: any) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const id = validateId(payload?.id);
+    const baseServerVersion = payload?.baseServerVersion ?? null;
+    const deviceUuid = getDeviceUuid();
+    const deviceDbId = getMeta(getDb(), "device_db_id");
+    const result = deleteLocalPermit(getDb(), { id, userId, deviceUuid, deviceDbId, baseServerVersion });
+    void syncEngine?.syncNow("local-write");
+    return result;
+  });
+
+  ipcMain.handle("desktop:refdata:list", async (_e, kind: unknown) => {
+    const allowed = ["projects", "sectors", "requesting_entities", "units"] as const;
+    if (typeof kind !== "string" || !allowed.includes(kind as any)) throw new Error("INVALID_KIND");
+    const table = kind === "projects" ? "cached_projects"
+      : kind === "sectors" ? "cached_sectors"
+      : kind === "requesting_entities" ? "cached_requesting_entities"
+      : "cached_units";
+    const rows = getDb().prepare(`SELECT id, name, is_active, deleted_at, sync_seq, updated_at FROM ${table} ORDER BY name ASC`).all();
+    return { data: rows };
+  });
+
+  ipcMain.handle("desktop:sync:now", async () => {
+    const status = await syncEngine?.syncNow("manual");
+    return status ?? { running: false };
+  });
+
+  ipcMain.handle("desktop:sync:status", async () => {
+    const base = syncEngine?.getStatus() ?? { running: false, lastSuccessAt: null, lastError: null, lastRunAt: null, pendingCount: 0, conflictCount: 0, failedCount: 0, syncedCount: 0 };
+    return { ...base, online: net.isOnline(), deviceUuid: getDeviceUuid(), currentUserId: getCurrentUserId() };
+  });
+
+  ipcMain.handle("desktop:outbox:list", async (_e, limit: unknown) => {
+    const userId = getCurrentUserId();
+    if (!userId) return { data: [] };
+    const lim = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    return { data: listOutboxOperations(getDb(), userId, lim) };
+  });
+
+  ipcMain.handle("desktop:conflicts:list", async () => {
+    const userId = getCurrentUserId();
+    if (!userId) return { data: [] };
+    return { data: listConflicts(getDb(), userId) };
+  });
+
+  ipcMain.handle("desktop:conflicts:resolveKeepServer", async (_e, conflictId: unknown) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    resolveConflictKeepServer(getDb(), { conflictId: validateId(conflictId), userId });
+    void syncEngine?.syncNow("conflict-resolved");
+    return { ok: true };
+  });
+
+  ipcMain.handle("desktop:conflicts:resolveApplyLocal", async (_e, conflictId: unknown) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const deviceUuid = getDeviceUuid();
+    const deviceDbId = getMeta(getDb(), "device_db_id");
+    resolveConflictApplyLocal(getDb(), { conflictId: validateId(conflictId), userId, deviceUuid, deviceDbId });
+    void syncEngine?.syncNow("conflict-resolved");
+    return { ok: true };
+  });
+}
+
 app.whenReady().then(() => {
+  const dbPath = path.join(app.getPath("userData"), "data", "disbursement.sqlite");
+  db = openDatabase(dbPath);
+  getDeviceUuid(); // ensure device uuid exists
+
+  syncEngine = new SyncEngine({
+    db,
+    apiBase: getApiBase(),
+    getAuth,
+    onUpdate: (status) => {
+      mainWindow?.webContents.send("desktop:sync:updated", status);
+    },
+  });
+  syncEngine.startPeriodic(60000);
+
+  setupIpc();
   createWindow();
+
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+
+  // initial sync after startup
+  setTimeout(() => { void syncEngine?.syncNow("startup"); }, 1500);
 });
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("before-quit", () => {
+  syncEngine?.stop();
+  try { db?.close(); } catch {}
 });

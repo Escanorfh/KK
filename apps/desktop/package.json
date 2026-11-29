@@ -7,13 +7,18 @@
     "dev": "tsc -p tsconfig.json && electron dist/electron/main.js",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "echo \"lint not configured yet\""
+    "lint": "echo \"lint not configured yet\"",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@disbursement/shared": "0.1.0"
+    "@disbursement/shared": "0.1.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^13.2.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "electron": "^36.3.1",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
   }
 }

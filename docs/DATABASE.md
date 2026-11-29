@@ -1,7 +1,7 @@
-# Database (Phase 3)
+# Database (Phase 4)
 
 ## Status
-Phase 3 implemented locally. Migrations 001 and 002 verified against an isolated local PostgreSQL 18 test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided).
+Phases 1-4 implemented locally. Migrations 001-003 verified against an isolated local PostgreSQL test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided). Desktop SQLite schema/migrations implemented and tested locally.
 
 ## Central Database
 - Engine: PostgreSQL
@@ -106,6 +106,18 @@ npm run db:migrate -w @disbursement/api
 - `notes` TEXT NULL
 - `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
 
+## Implemented Schema (003_sync.sql)
+- `sync_change_seq` BIGINT sequence for global change feed cursor.
+- `sync_seq` BIGINT columns + indexes on `projects`, `sectors`, `requesting_entities`, `units`, `disbursement_permits`.
+- `bump_sync_seq()` trigger on UPDATE for tracked tables (inserts get default nextval).
+- `sync_idempotency_records`: unique `(user_id, device_id, idempotency_key)`, stores operation/result/status for idempotent push.
+- `sync_device_checkpoints`: optional server-side checkpoint storage `(user_id, device_id, last_pull_seq)`.
+
+## SQLite Local Schema (Phase 4, Electron)
+Location: `app.getPath('userData')/data/disbursement.sqlite` (WAL, FK ON).
+Migrations tracked in `schema_migrations`.
+Tables: `local_meta`, `cached_users`, `cached_sessions` (metadata only), `device_metadata`, `cached_projects`, `cached_sectors`, `cached_requesting_entities`, `cached_units`, `local_permits`, `local_permit_items`, `outbox_operations`, `sync_metadata`, `local_conflicts`.
+
 ## Not Implemented Yet
-- Sync/idempotency tables
-- SQLite local schema (Phase 4)
+- Full packaging/rebuild validation for Electron native modules in target environment
+- Wasmer-hosted PostgreSQL connectivity verification

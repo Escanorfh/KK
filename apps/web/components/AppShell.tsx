@@ -3,19 +3,28 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "./AuthProvider";
-import { ReactNode } from "react";
+import { ReactNode, useEffect } from "react";
+import { isDesktop } from "@/lib/api";
 
 const nav = [
   { href: "/dashboard", label: "لوحة المتابعة" },
   { href: "/permits/new", label: "إذن صرف جديد" },
   { href: "/permits", label: "عرض البيانات" },
   { href: "/reference-data", label: "البيانات المرجعية" },
+  { href: "/sync", label: "مركز المزامنة" },
   { href: "/audit", label: "سجل التدقيق" },
 ];
 
 export function AppShell({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   const { user, loading, logout } = useAuth();
   const pathname = usePathname();
+
+  useEffect(() => {
+    if (!isDesktop()) return;
+    const onOnline = () => { void window.desktop?.sync?.now?.(); };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
 
   if (loading) {
     return <div className="min-h-screen flex items-center justify-center text-slate-600">جارٍ التحميل...</div>;

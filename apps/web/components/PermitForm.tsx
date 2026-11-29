@@ -143,7 +143,10 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
       const url = mode === "create" ? "/api/permits" : `/api/permits/${initialPermit!.id}`;
       const method = mode === "create" ? "POST" : "PUT";
       const res = await apiFetch<{ data: Permit }>(url, { method, body: JSON.stringify(payload) });
-      setSuccess(mode === "create" ? "تم حفظ إذن الصرف بنجاح" : "تم تحديث إذن الصرف بنجاح");
+      const desktop = typeof window !== "undefined" && Boolean((window as any).desktop?.isDesktop);
+      setSuccess(mode === "create"
+        ? (desktop ? "تم حفظ الإذن محليًا وسيتم مزامنته عند توفر الاتصال" : "تم حفظ إذن الصرف بنجاح")
+        : (desktop ? "تم حفظ التعديل محليًا وسيتم مزامنته عند توفر الاتصال" : "تم تحديث إذن الصرف بنجاح"));
       if (mode === "create") {
         setPermitNumber("");
         setItems([emptyItem(), emptyItem()]);

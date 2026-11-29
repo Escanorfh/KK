@@ -117,6 +117,7 @@ authRouter.post("/api/auth/login", loginLimiter, async (req, res, next) => {
     });
 
     res.status(200).json({
+      token,
       user: toPublicUser(user),
       session: {
         id: session.id,

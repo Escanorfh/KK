@@ -72,3 +72,13 @@ export function Alert({ type = "info", message }: { type?: "info"|"success"|"err
   }[type];
   return <div className={`rounded border px-4 py-3 text-sm ${styles}`}>{message}</div>;
 }
+
+export function Badge({ children, tone = "neutral" }: { children: React.ReactNode; tone?: "neutral" | "ok" | "warn" | "danger" }) {
+  const styles = {
+    neutral: "bg-slate-100 text-slate-700 border-slate-200",
+    ok: "bg-green-50 text-green-700 border-green-200",
+    warn: "bg-amber-50 text-amber-800 border-amber-200",
+    danger: "bg-red-50 text-red-700 border-red-200",
+  }[tone];
+  return <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-medium ${styles}`}>{children}</span>;
+}

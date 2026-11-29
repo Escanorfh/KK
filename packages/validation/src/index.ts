@@ -48,3 +48,28 @@ export type ReferenceDataUpdateInput = z.infer<typeof referenceDataUpdateSchema>
 export type PermitItemInput = z.infer<typeof permitItemSchema>;
 export type CreatePermitInput = z.infer<typeof createPermitSchema>;
 export type UpdatePermitInput = z.infer<typeof updatePermitSchema>;
+
+export const syncOperationSchema = z.object({
+  operationId: z.string().uuid(),
+  idempotencyKey: z.string().min(1).max(200),
+  entityType: z.literal("disbursement_permit"),
+  entityId: z.string().uuid(),
+  operationType: z.enum(["create", "update", "delete"]),
+  baseVersion: z.number().int().positive().nullable().optional(),
+  payload: z.unknown(),
+  occurredAt: z.string().optional(),
+});
+
+export const syncPushSchema = z.object({
+  deviceId: z.string().uuid(),
+  operations: z.array(syncOperationSchema).min(1).max(100),
+});
+
+export const syncPullSchema = z.object({
+  cursor: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+export type SyncOperationInput = z.infer<typeof syncOperationSchema>;
+export type SyncPushInput = z.infer<typeof syncPushSchema>;
+export type SyncPullInput = z.infer<typeof syncPullSchema>;

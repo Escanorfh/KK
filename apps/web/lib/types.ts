@@ -37,6 +37,8 @@ export interface Permit {
   creator_display_name: string;
   item_count: number;
   items: PermitItem[];
+  sync_state?: string | null;
+  last_sync_error?: string | null;
 }
 
 export interface AuditLog {
