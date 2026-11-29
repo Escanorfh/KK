@@ -1,0 +1,19 @@
+{
+  "name": "@disbursement/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "main": "dist/electron/main.js",
+  "scripts": {
+    "dev": "tsc -p tsconfig.json && electron dist/electron/main.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "echo \"lint not configured yet\""
+  },
+  "dependencies": {
+    "@disbursement/shared": "0.1.0"
+  },
+  "devDependencies": {
+    "electron": "^36.3.1",
+    "typescript": "^5.8.3"
+  }
+}

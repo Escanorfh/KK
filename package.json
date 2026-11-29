@@ -1,0 +1,33 @@
+{
+  "name": "disbursement-system",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Digital Disbursement & Gate Movement Management System",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @disbursement/web",
+    "dev:web": "npm run dev -w @disbursement/web",
+    "dev:api": "npm run dev -w @disbursement/api",
+    "dev:desktop": "npm run dev -w @disbursement/desktop",
+    "build": "npm run build --workspaces --if-present",
+    "build:web": "npm run build -w @disbursement/web",
+    "build:api": "npm run build -w @disbursement/api",
+    "build:desktop": "npm run build -w @disbursement/desktop",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3"
+  }
+}
