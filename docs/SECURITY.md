@@ -1,40 +1,45 @@
-# Security Notes (Draft)
+# Security (Phase 2)
 
-## Status
-Draft - Phase 1. Security controls will be implemented in Phase 2+.
+## Implemented Controls
 
-## Baseline Requirements
-- Password hashing: Argon2id or bcrypt (to be selected in Phase 2; Argon2id preferred)
-- No plaintext passwords; no password hashes in frontend responses
-- Secure authentication sessions or appropriately secured tokens
-- Protect all private API routes
-- Logout implemented
-- No public self-registration
-- Secure initial admin provisioning via script/env bootstrap; no hardcoded credentials
-- Every server-side write operation tracks authenticated user
+### Authentication & Sessions
+- Password hashing: **bcryptjs** (bcrypt, cost 12). Chosen for portability across Windows dev and Vercel serverless; spec allows Argon2id or bcrypt.
+- No plaintext passwords stored; no password hashes in API responses.
+- Login: username/password; generic failure message does not reveal username existence.
+- Session token: 32-byte random token, base64url; only **SHA-256 hash** stored in DB (`sessions.token_hash`).
+- Raw token delivered via HTTP-only cookie (`ds_session` by default). Bearer token also accepted for API/testing/cross-origin scenarios.
+- Cookie defaults: `httpOnly=true`, `secure` in production (configurable), `sameSite=lax` (configurable), optional domain, `path=/`.
+- Session expiration via `AUTH_SESSION_TTL_HOURS`; expired/revoked sessions rejected.
+- Logout revokes session (`revoked_at`) and clears cookie.
+- No public registration endpoint.
 
-## Application Security Controls (Planned)
-- Input validation (Zod/shared schemas) on frontend and backend
-- Parameterized queries / safe ORM - no SQL injection
-- Authorization middleware
-- Login rate limiting
-- Secure HTTP headers (helmet)
-- CORS restrictions
-- Safe error responses (no stack traces/secrets to clients)
-- Request logging without sensitive data
+### Authorization
+- `attachAuthContext` resolves session/user/device from cookie or Bearer token.
+- `requireAuth` middleware protects private routes; returns 401 for missing/invalid session.
+- Device context resolved only for devices belonging to authenticated user (`x-device-id` header). Client-supplied user ID is never trusted as identity.
 
-## Secrets Management
-- `.env.example` contains placeholders only
-- Never commit `.env` or real secrets
-- Never place DB credentials or auth secrets in `NEXT_PUBLIC_*`
-- Document exact env vars per Vercel project
+### Bootstrap Admin
+- Script: `npm run db:bootstrap-admin -w @disbursement/api`
+- Requires `ADMIN_BOOTSTRAP_USERNAME` and `ADMIN_BOOTSTRAP_PASSWORD` env vars.
+- No hardcoded credentials; no default password.
+- Idempotent: if username exists, skips without overwriting password or creating duplicate.
+- Creates audit log `auth.bootstrap_admin_created` (no secrets).
 
-## Audit
-- Audit events for create/update/delete/restore/sync-critical actions
-- Immutable through normal operations
-- No credentials, password hashes, or session secrets in audit data
+### API Hardening
+- `helmet` enabled.
+- CORS configured via `CORS_ORIGIN` with `credentials: true`.
+- JSON body limit 1MB.
+- Login rate limiting via `express-rate-limit` (configurable window/max). **Serverless note:** in-memory limiter is per-instance; effective in dev/single instance, partially effective across multiple serverless instances. For stronger production guarantees, move to shared store (Redis/DB) in a later phase.
+- Generic 500 error response; no stack traces or internal details exposed.
+- Request logging avoids secrets; audit metadata excludes passwords/tokens/hashes.
 
-## Open Items
-- Auth mechanism choice (session cookie vs token) - PROPOSED decision in Phase 2
-- SQLite encryption-at-rest evaluation for desktop
-- Backup/restore responsibilities
+### Database Safety
+- Parameterized queries via `pg` - SQL injection protection.
+- Transactions for migration application and migration tracking record.
+- No secrets in `NEXT_PUBLIC_*`.
+
+## Open / Future
+- Argon2id migration if desired (not required now).
+- Shared rate-limit store for multi-instance serverless.
+- Role/permission model (Phase 2 explicitly minimal).
+- SQLite encryption-at-rest evaluation (Phase 4).

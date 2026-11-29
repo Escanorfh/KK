@@ -4,81 +4,58 @@ Digital Disbursement & Gate Movement Management System.
 
 ## Current Status
 
-**Phase 1 (Foundation) — completed and locally verified.**
+**Phase 2 (Database & Authentication) — implemented locally; pending external Wasmer deployment verification.**
 
-This repository currently contains the initial monorepo scaffold:
-- `apps/web`: Next.js + React + TypeScript + Tailwind (Arabic RTL shell)
-- `apps/api`: Express + TypeScript API skeleton (Vercel-compatible entrypoint)
-- `apps/desktop`: Electron shell skeleton
-- `packages/shared`, `packages/validation`, `packages/contracts`, `packages/database`: shared package skeletons
-- Initial documentation and environment template
+Implemented:
+- Monorepo scaffold (web/api/desktop/packages)
+- PostgreSQL client, migration runner, migration tracking
+- Initial auth schema: `users`, `devices`, `sessions`, `audit_logs`
+- Auth API: login/logout/me, session cookie + Bearer support, rate limiting, protected routes
+- Device registration endpoint
+- Bootstrap admin script (idempotent, env-based)
+- API tests (vitest/supertest) for DB config, migrations, auth, sessions, devices, bootstrap
 
-Core business modules, PostgreSQL migrations, authentication, offline sync, Excel, tests, and production hardening are **not yet implemented**.
-
-## Monorepo Structure
-
-```text
-disbursement-system/
-├── apps/
-│   ├── web/        # Next.js web app
-│   ├── api/        # Express API (Vercel serverless-compatible)
-│   └── desktop/    # Electron desktop app
-├── packages/
-│   ├── shared/     # Shared types/constants
-│   ├── validation/ # Zod schemas / validation
-│   ├── database/   # DB client/migrations helpers
-│   └── contracts/  # API contracts/types
-├── database/
-│   ├── migrations/
-│   └── seeds/
-├── docs/
-└── scripts/
-```
+Not implemented yet: permit/business modules, SQLite offline storage, sync, Excel, production deployment.
 
 ## Prerequisites
-
 - Node.js >= 20 (tested with Node 22.x)
 - npm >= 10
 - Git
-- PostgreSQL (for later phases; not required for current scaffold)
-- SQLite (used by Electron in later phases)
+- PostgreSQL for local integration tests/migrations (or provide `DATABASE_URL` to an isolated test DB)
 
-## Local Setup
+## Setup
+```bash
+npm install
+copy .env.example .env
+# fill required values (no secrets in git)
+```
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Copy environment template:
-   ```bash
-   copy .env.example .env
-   ```
-   Fill only required local values. Never commit real secrets.
-3. Run web app:
-   ```bash
-   npm run dev:web
-   ```
-4. Run API:
-   ```bash
-   npm run dev:api
-   ```
-5. Build all workspaces:
-   ```bash
-   npm run build
-   ```
+## Key Commands
+```bash
+# Build/typecheck
+npm run typecheck --workspaces --if-present
+npm run build --workspaces --if-present
 
-## Environment Variables
+# Run API (dev)
+npm run dev:api
 
-See [.env.example](.env.example). Key variables:
-- `DATABASE_URL` - PostgreSQL connection string (Phase 2+)
-- `AUTH_SESSION_SECRET` - auth/session secret (Phase 2+)
-- `NEXT_PUBLIC_API_URL` - web-to-API base URL (non-secret only)
-- `CORS_ORIGIN` - allowed API origins
+# Run web (dev)
+npm run dev:web
 
-**Never place DB credentials or auth secrets in `NEXT_PUBLIC_*` variables.**
+# DB migrations (requires DATABASE_URL)
+npm run db:migrate -w @disbursement/api
+
+# Bootstrap initial admin (requires ADMIN_BOOTSTRAP_* env vars)
+npm run db:bootstrap-admin -w @disbursement/api
+
+# API tests (requires isolated PostgreSQL DATABASE_URL)
+npm test -w @disbursement/api
+```
+
+## Environment
+See [.env.example](.env.example). Never commit real secrets. Never put DB/auth secrets in `NEXT_PUBLIC_*`.
 
 ## Documentation
-
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - [DATABASE.md](docs/DATABASE.md)
 - [API.md](docs/API.md)
@@ -86,14 +63,5 @@ See [.env.example](.env.example). Key variables:
 - [DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - [SECURITY.md](docs/SECURITY.md)
 
-## Deployment (Planned)
-
-- Web/API: Vercel (serverless-compatible; exact project layout documented in `docs/DEPLOYMENT.md`)
-- Central DB: PostgreSQL on Wasmer
-- Desktop: Electron Windows installer
-
-No deployment has been performed yet. No credentials are included.
-
-## License
-
-Internal / TBD by project owner.
+## Deployment
+Planned: Vercel (web/api) + Wasmer (PostgreSQL) + Electron Windows installer. No deployment performed. No credentials included.

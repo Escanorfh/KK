@@ -1,62 +1,61 @@
-# Deployment Guide (Draft)
+# Deployment (Phase 2)
 
 ## Status
-Draft - no deployment performed. No credentials included.
+No deployment performed. No credentials configured. Wasmer PostgreSQL connectivity **not verified**.
 
-## Target
-- Web/API: Vercel
-- Central PostgreSQL: Wasmer
-- Desktop: Electron Windows installer
+## Targets
+- Web: Vercel (Next.js)
+- API: Vercel Serverless Functions (Express handler)
+- Central DB: PostgreSQL on Wasmer
+- Desktop: Electron Windows installer (later)
 
-## Vercel Constraints (Critical)
-Vercel serverless instances are not persistent servers. Do not rely on in-memory state, local persistent files, long-running background workers, process-level queues, or persistent WebSocket servers.
+## Vercel Compatibility Findings
+- Express app exported as default handler from `apps/api/api/index.ts` (`export default app`) - compatible with Vercel function invocation pattern.
+- No in-memory session store: sessions stored in PostgreSQL (`sessions` table, token hash only).
+- No persistent background workers or process-level queues.
+- Rate limiting uses in-memory `express-rate-limit` - **per-instance only** in serverless; acceptable for Phase 2, should move to shared store for production scale.
+- PostgreSQL connection pooling uses `pg.Pool` with configurable `DATABASE_POOL_MAX` (default 5). In serverless, keep pool small; consider external pooler if Wasmer/Vercel connection limits require it.
+- `TRUST_PROXY=true` should be set in production behind Vercel proxy for correct IP/rate-limit behavior.
 
-## Planned Layout
-**Option A (PROPOSED, to validate):** Separate Vercel projects
-- `web` project: root `apps/web`
-- `api` project: root `apps/api` (serverless functions)
+## Wasmer PostgreSQL Connectivity Findings
+- **Not verified.** No Wasmer DATABASE_URL/credentials were provided in this environment.
+- Local isolated PostgreSQL 18 test cluster was used for migration and integration test verification.
+- Before production deployment, verify: TLS requirements, connection limits, pooler compatibility, network access from Vercel, and SSL certificate behavior (`DATABASE_SSL`, `DATABASE_SSL_REJECT_UNAUTHORIZED`).
 
-**Option B:** Single project with careful routing/build config. Only if validated.
-
-Document exact root directory and env vars per project before deployment.
-
-## Environment Variables
-
-### Web (Vercel project)
-- `NEXT_PUBLIC_API_URL` - public API base URL
-- `NEXT_PUBLIC_APP_ENV` - optional
-
-### API (Vercel project)
-- `DATABASE_URL` - PostgreSQL connection string (secret)
-- `DATABASE_SSL` - true/false
-- `DATABASE_POOL_MAX` - small pool for serverless
-- `AUTH_SESSION_SECRET` - long random secret
-- `CORS_ORIGIN` - web origin
+## Required Env Vars (API project)
+- `DATABASE_URL` (secret)
+- `DATABASE_SSL` (`true`/`false`)
+- `DATABASE_SSL_REJECT_UNAUTHORIZED` (`true`/`false`)
+- `DATABASE_POOL_MAX`
+- `AUTH_SESSION_SECRET` (set strong random secret)
+- `AUTH_SESSION_TTL_HOURS`
+- `AUTH_COOKIE_NAME`
+- `AUTH_COOKIE_SECURE`
+- `AUTH_COOKIE_SAME_SITE` (`lax`/`strict`/`none`)
+- `AUTH_COOKIE_DOMAIN` (if needed)
+- `CORS_ORIGIN` (web origin, comma-separated if needed)
+- `TRUST_PROXY=true`
+- `LOGIN_RATE_LIMIT_WINDOW_MS`
+- `LOGIN_RATE_LIMIT_MAX`
 - `NODE_ENV=production`
 
-Never put secrets in `NEXT_PUBLIC_*`.
+## Required Env Vars (Web project)
+- `NEXT_PUBLIC_API_URL` (public)
+- `NEXT_PUBLIC_APP_ENV` (optional)
 
-## PostgreSQL / Wasmer
-- Use env-based config, TLS as required.
-- Use serverless-compatible connection strategy; avoid excessive connections per invocation.
-- Test real deployment compatibility. If Wasmer connectivity from Vercel is incompatible, document exact blocker and propose smallest compatible solution; do not silently change provider.
+## Cross-Origin Cookie Note
+If web and API are on different origins/projects, set:
+- `AUTH_COOKIE_SECURE=true`
+- `AUTH_COOKIE_SAME_SITE=none`
+- `CORS_ORIGIN` to exact web origin
+- Ensure HTTPS
 
 ## Deployment Checklist (when ready)
-- [ ] Build passes locally
-- [ ] Tests pass
-- [ ] Migrations tested on clean DB
+- [ ] Isolated PostgreSQL migrations verified
+- [ ] Wasmer connection verified from deployment environment
 - [ ] Env vars configured in Vercel
-- [ ] API health endpoint works in production
-- [ ] Auth works in production
-- [ ] PostgreSQL connection verified
-- [ ] CORS configured correctly
+- [ ] `GET /api/health` returns 200
+- [ ] `GET /api/health/db` returns 200
+- [ ] Auth login/logout/me verified
+- [ ] CORS/cookies verified across origins
 - [ ] No secrets in repo
-
-## GitHub Upload Steps (when authorized)
-1. `git add .`
-2. `git commit -m "..."`
-3. Create remote repo on GitHub
-4. `git remote add origin <url>`
-5. `git push -u origin main`
-
-*Do not push/deploy without explicit authorization.*

@@ -1,40 +1,71 @@
-# Database Design (Draft)
+# Database (Phase 2)
 
 ## Status
-Draft - Phase 1. No migrations executed yet.
+Phase 2 implemented locally. Migrations verified against an isolated local PostgreSQL 18 test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided).
 
-## Central Database (PostgreSQL on Wasmer)
-Source of truth for all centrally synchronized data.
+## Central Database
+- Engine: PostgreSQL
+- Planned host: Wasmer (central source of truth)
+- Driver: `pg` (node-postgres)
+- Connection config: `DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_REJECT_UNAUTHORIZED`, `DATABASE_POOL_MAX`
 
-## Planned Entities
-- `users` - identifiable accounts; password hash stored securely; no public self-registration
-- `devices` - desktop installation identities (stable UUID)
-- `projects` - reference data
-- `sectors` - reference data
-- `requesting_entities` - reference data
-- `units` - reference data
-- `disbursement_permits` - permit header; internal UUID PK; paper serial number as ordinary data (no uniqueness constraint)
-- `disbursement_items` - items belonging to permit
-- `audit_logs` - immutable audit events
-- `sync_operations` / `idempotency_records` - sync/idempotency tracking
+## Migrations
+- Location: `database/migrations/*.sql`
+- Tracking table: `schema_migrations(filename TEXT UNIQUE, applied_at TIMESTAMPTZ)`
+- Runner: `packages/database/src/migrate.ts` (`runMigrations`, `getMigrationStatus`)
+- Execution: SQL files run in order inside a transaction; filename recorded in same transaction.
 
-## Required Record Metadata
-Every business record must preserve where applicable:
-- `id` (UUID)
-- `created_by_user_id`
-- `originating_device_id`
-- `created_at`
-- `updated_at`
-- `sync_status`
-- `deleted_at` / deletion status
-- `version` for optimistic concurrency
+### Commands
+```bash
+# from repo root (requires DATABASE_URL)
+npm run db:migrate -w @disbursement/api
+```
 
-## Integrity Rules
-- UUID primary keys
-- Foreign keys and appropriate indexes
-- Transactions for permit + items creation
-- Soft deletion by default for business records
-- No uniqueness constraint on paper permit serial number (global or per project)
+## Implemented Schema (001_init_auth.sql)
 
-## Local Database (SQLite - Electron)
-Planned to persist permits, items, reference data, local user/device context, outbox operations, sync metadata, and local version info. Detailed schema in Phase 4.
+### users
+- `id` UUID PK default `gen_random_uuid()`
+- `username` TEXT UNIQUE NOT NULL
+- `password_hash` TEXT NOT NULL
+- `display_name` TEXT NOT NULL
+- `status` TEXT NOT NULL default `active` CHECK (`active`,`disabled`)
+- `created_at` TIMESTAMPTZ NOT NULL default `NOW()`
+- `updated_at` TIMESTAMPTZ NOT NULL default `NOW()`
+- Index: `idx_users_status`
+
+### devices
+- `id` UUID PK
+- `device_uuid` UUID UNIQUE NOT NULL
+- `user_id` UUID NOT NULL FK -> `users(id)` ON DELETE CASCADE
+- `device_name` TEXT NOT NULL
+- `platform` TEXT NOT NULL
+- `app_version` TEXT NOT NULL
+- `status` TEXT NOT NULL default `active` CHECK (`active`,`disabled`)
+- `last_seen_at` TIMESTAMPTZ NOT NULL default `NOW()`
+- `created_at`, `updated_at` TIMESTAMPTZ NOT NULL
+- Indexes: `idx_devices_user_id`, `idx_devices_status`
+
+### sessions
+- `id` UUID PK
+- `user_id` UUID NOT NULL FK -> `users(id)` ON DELETE CASCADE
+- `token_hash` TEXT UNIQUE NOT NULL (SHA-256 hash of raw session token)
+- `expires_at` TIMESTAMPTZ NOT NULL
+- `revoked_at` TIMESTAMPTZ NULL
+- `created_at` TIMESTAMPTZ NOT NULL
+- Indexes: `idx_sessions_user_id`, `idx_sessions_expires_at`, `idx_sessions_revoked_at`
+
+### audit_logs
+- `id` UUID PK
+- `user_id` UUID NULL FK -> `users(id)` ON DELETE SET NULL
+- `device_id` UUID NULL FK -> `devices(id)` ON DELETE SET NULL
+- `action` TEXT NOT NULL
+- `entity_type` TEXT NOT NULL
+- `entity_id` UUID NULL
+- `metadata` JSONB NOT NULL default `{}`
+- `created_at` TIMESTAMPTZ NOT NULL
+- Indexes: user, device, action, entity(type,id), created_at
+
+## Not Implemented Yet
+- Permit/item/reference data tables
+- Sync/idempotency tables
+- SQLite local schema (Phase 4)

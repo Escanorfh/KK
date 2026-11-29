@@ -1,0 +1,55 @@
+import { z } from "zod";
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  API_PORT: z.coerce.number().int().positive().default(4000),
+  CORS_ORIGIN: z.string().default("http://localhost:3000"),
+  DATABASE_URL: z.string().min(1).optional(),
+  DATABASE_SSL: z.enum(["true", "false"]).default("false"),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(5),
+  DATABASE_SSL_REJECT_UNAUTHORIZED: z.enum(["true", "false"]).default("true"),
+  AUTH_SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
+  AUTH_COOKIE_NAME: z.string().min(1).default("ds_session"),
+  AUTH_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  AUTH_COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
+  AUTH_COOKIE_DOMAIN: z.string().optional(),
+  TRUST_PROXY: z.enum(["true", "false"]).default("false"),
+  LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
+  LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+});
+
+export type AppEnv = z.infer<typeof envSchema>;
+
+let cachedEnv: AppEnv | undefined;
+
+export function getEnv(): AppEnv {
+  if (cachedEnv) return cachedEnv;
+  const parsed = envSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const message = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Invalid environment configuration: ${message}`);
+  }
+  cachedEnv = parsed.data;
+  return cachedEnv;
+}
+
+export function resetEnvCache(): void {
+  cachedEnv = undefined;
+}
+
+export function getCorsOrigins(): string[] {
+  return getEnv()
+    .CORS_ORIGIN.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function isProduction(): boolean {
+  return getEnv().NODE_ENV === "production";
+}
+
+export function getCookieSecure(): boolean {
+  const env = getEnv();
+  if (env.AUTH_COOKIE_SECURE) return env.AUTH_COOKIE_SECURE === "true";
+  return env.NODE_ENV === "production";
+}

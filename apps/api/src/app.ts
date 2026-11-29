@@ -1,34 +1,45 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
-import type { ApiHealthResponse } from "@disbursement/contracts";
+import cookieParser from "cookie-parser";
+import { getCorsOrigins, getEnv } from "./config/env";
+import { attachAuthContext } from "./middleware/auth";
+import { healthRouter } from "./routes/health.routes";
+import { authRouter } from "./routes/auth.routes";
+import { deviceRouter } from "./routes/device.routes";
 
 export const app = express();
+
+if (getEnv().TRUST_PROXY === "true") {
+  app.set("trust proxy", 1);
+}
 
 app.use(helmet());
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN?.split(",").map((s) => s.trim()) ?? ["http://localhost:3000"],
+    origin: getCorsOrigins(),
     credentials: true,
   }),
 );
 app.use(express.json({ limit: "1mb" }));
+app.use(cookieParser());
+app.use(attachAuthContext);
 
-app.get("/api/health", (_req, res) => {
-  const payload: ApiHealthResponse = {
-    status: "ok",
-    service: "disbursement-api",
-    timestamp: new Date().toISOString(),
-  };
-  res.json(payload);
-});
+app.use(healthRouter);
+app.use(authRouter);
+app.use(deviceRouter);
 
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
+app.use((_req, res) => {
+  res.status(404).json({
+    error: {
+      code: "NOT_FOUND",
+      message: "المسار المطلوب غير موجود",
+    },
+  });
 });
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error(err);
+  console.error("Unhandled API error", err);
   res.status(500).json({
     error: {
       code: "INTERNAL_SERVER_ERROR",

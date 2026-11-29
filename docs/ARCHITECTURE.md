@@ -83,4 +83,12 @@ Business-critical system for registering, reviewing, auditing, and synchronizing
 - Created monorepo skeleton with npm workspaces.
 - Created basic Next.js web shell, Express API health endpoint, Electron shell.
 - Created shared package skeletons.
-- No business logic, DB migrations, auth, or sync implemented yet.
+
+## 13. Phase 2 Implementation Notes
+- Database package enhanced: env config validation, pool, transaction helper, migration runner, migration tracking table.
+- Migration `001_init_auth.sql`: `users`, `devices`, `sessions`, `audit_logs` with UUID PKs, FKs, indexes, checks.
+- Auth: bcryptjs password hashing, SHA-256 session token hash in DB, HTTP-only cookie + Bearer token support, login rate limiting, generic login failure, logout revocation, protected route middleware.
+- Bootstrap: idempotent env-based admin provisioning script (`db:bootstrap-admin`), no default/hardcoded credentials.
+- Device registration: authenticated endpoint, per-user device ownership conflict protection, `x-device-id` context resolution.
+- Tests: vitest/supertest integration tests pass against isolated local PostgreSQL 18 test cluster.
+- Vercel/Wasmer: Express handler compatible; Wasmer connectivity not verified (no credentials). Rate limiter is in-memory per instance (serverless limitation documented).
