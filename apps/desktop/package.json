@@ -9,7 +9,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "echo \"lint not configured yet\"",
     "test": "vitest run",
-    "dist:win": "electron-builder --win --x64 --config electron-builder.yml"
+    "rebuild:native": "electron-rebuild -f -w better-sqlite3",
+    "generate:icon": "node scripts/generate-icon.mjs",
+    "dist:win": "npm run generate:icon && electron-builder --win --x64 --config electron-builder.yml"
   },
   "dependencies": {
     "@disbursement/shared": "0.1.0",

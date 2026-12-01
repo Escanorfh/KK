@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, net } from "electron";
 import * as path from "node:path";
+import * as fs from "node:fs";
 import crypto from "node:crypto";
 import { openDatabase, getMeta, setMeta, getSyncMeta, type SqliteDb } from "./db/index";
 import { createLocalPermit, updateLocalPermit, deleteLocalPermit, listLocalPermits, getLocalPermit } from "./db/local-permits";
@@ -10,9 +11,45 @@ import { getLocalPermitReports } from "./db/local-reports";
 import { SyncEngine, type SyncAuth } from "./sync/engine";
 import { saveToken, loadToken, clearToken } from "./secure-store";
 
+app.setName("SARF");
+
 let db: SqliteDb | null = null;
 let syncEngine: SyncEngine | null = null;
 let mainWindow: BrowserWindow | null = null;
+
+/**
+ * Defensive one-time copy for offline data created by an older development profile
+ * whose userData folder was named after the legacy product name. The packaged app
+ * keeps the package-name-derived userData path, so this is normally a no-op; it only
+ * runs when a legacy directory exists and the current database does not. Never
+ * overwrite data that already exists in the current location.
+ */
+function migrateLegacyUserData(): void {
+  const currentRoot = app.getPath("userData");
+  const legacyRoot = path.join(app.getPath("appData"), "Disbursement Desktop");
+  if (path.resolve(legacyRoot) === path.resolve(currentRoot)) return;
+
+  const marker = path.join(currentRoot, "data", "legacy-userdata-migrated");
+  if (fs.existsSync(marker)) return;
+
+  const legacyDb = path.join(legacyRoot, "data", "disbursement.sqlite");
+  const currentDb = path.join(currentRoot, "data", "disbursement.sqlite");
+  if (!fs.existsSync(legacyDb) || fs.existsSync(currentDb)) return;
+
+  fs.mkdirSync(path.dirname(currentDb), { recursive: true });
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const source = legacyDb + suffix;
+    if (fs.existsSync(source)) fs.copyFileSync(source, currentDb + suffix);
+  }
+
+  const legacySession = path.join(legacyRoot, "secure", "session.bin");
+  if (fs.existsSync(legacySession)) {
+    fs.mkdirSync(path.join(currentRoot, "secure"), { recursive: true });
+    fs.copyFileSync(legacySession, path.join(currentRoot, "secure", "session.bin"));
+  }
+
+  fs.writeFileSync(marker, new Date().toISOString());
+}
 
 function getDb(): SqliteDb {
   if (!db) throw new Error("DB_NOT_INITIALIZED");
@@ -399,6 +436,7 @@ function setupIpc() {
 }
 
 app.whenReady().then(() => {
+  migrateLegacyUserData();
   const dbPath = path.join(app.getPath("userData"), "data", "disbursement.sqlite");
   db = openDatabase(dbPath);
   getDeviceUuid(); // ensure device uuid exists

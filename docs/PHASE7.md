@@ -52,10 +52,11 @@ Status values: **PASS** (verified with evidence), **PARTIAL** (implemented but e
 - [x] Secret scan of tracked files found no committed credentials.
 - [x] This plan written and committed before implementation.
 
-### Stage 2 — Database handover (`database/production-handover/`) — target: PASS locally / PARTIAL for Wasmer
-- Generate all SQL from the actual migrations; never hand-write business logic.
-- Deliver `README.md`, `001_initial_schema.sql` (clearly marked as consolidated fresh-install reference), copies of migrations 001–005 (plus any additive Phase 7 migration), `bootstrap_reference_data.sql`, `verification.sql`, and backup/restore procedure.
-- Acceptance: SQL checked against local PostgreSQL 18; fresh-install script + incremental path both produce the same required objects; verification.sql returns zero failures on a seeded isolated database; no secrets or destructive statements.
+### Stage 2 — Database handover (`database/production-handover/`) — PASS locally / PARTIAL for Wasmer
+- [x] SQL generated from actual migrations 001–005; no business logic hand-written.
+- [x] `README.md`, consolidated `001_initial_schema.sql`, per-migration copies, `ensure_migration_tracking.sql`, `record_migrations.sql`, `bootstrap_reference_data.sql`, `verification.sql` and backup/restore procedure delivered.
+- [x] Fresh-install and raw-SQL incremental paths verified on isolated PostgreSQL 18 databases; both report PASS for all 13 checks (14 tables, 17 indexes, 28 FKs, 6 recorded migrations, no orphans, no destructive statements). Temporary databases dropped after validation.
+- [ ] Real Wasmer endpoint connection/TLS/version/migration verification — BLOCKED (no credentials or endpoint configuration supplied).
 
 ### Stage 3 — Secure FAROUK administrator bootstrap — PARTIAL locally verified / production BLOCKED
 - Additive migration `006_password_change_required.sql` adds `users.password_change_required` (default false), so existing accounts are unaffected.
@@ -70,11 +71,15 @@ Status values: **PASS** (verified with evidence), **PARTIAL** (implemented but e
 - Produce deployment validation checklist (health, login, CSRF, CORS, cookies, DB pooling, cold starts, request limits, multi-user isolation).
 - Acceptance: reproducible local build of both apps; every documented variable traced to a source use; no push or deploy performed.
 
-### Stage 5 — Desktop packaging — target: PARTIAL (full E2E BLOCKED without server)
-- Replace provisional identity with SARF app name/id/metadata/icon; output `SARF-Setup-x64.exe`.
-- Rebuild `better-sqlite3` for the exact Electron ABI (not just Node), and verify inside the packaged app.
-- Verify userData database location, upgrade/reinstall preservation, logout data retention and outbox durability.
-- Acceptance: installer builds; silent install/uninstall succeeds; packaged app launches; packaged native module passes a real SQLite query; documented test report with explicit PASS/PARTIAL/BLOCKED classification.
+### Stage 5 — Desktop packaging — PARTIAL (full GUI data-integrity E2E BLOCKED without live web/API/DB)
+- [x] SARF identity applied: `appId: com.sarf.desktop`, `productName: SARF`, `SARF-Setup-x64.exe`, 256×256 generated icon, x64 NSIS shortcuts/uninstall metadata.
+- [x] `better-sqlite3` rebuilt for Electron 36.9.5 x64 ABI 135; packaged native module executed a real SQLite query under `ELECTRON_RUN_AS_NODE=1` (SQLite 3.54.1).
+- [x] Silent install (`/S /D=…`, exit 0) and silent uninstall (`/S`, exit 0) verified in an isolated directory.
+- [x] Packaged app launched with an isolated user-data-dir, stayed alive, and created all 14 local SQLite tables with migration `001_init_offline` applied.
+- [x] Desktop typecheck PASS and 30/30 desktop tests PASS.
+- [x] Defensive one-time legacy-profile DB/session copy added; packaged app retains the package-name-derived userData path, so this is normally a no-op. Migration from a real previous release not verified — BLOCKED without a prior production build.
+- [ ] Full first-launch/login/create/restart/persistence/offline create/reconnect/sync/restart data-integrity sequence — BLOCKED (requires a running web server at `DESKTOP_WEB_URL`, API and database, plus interactive GUI).
+- [ ] Code signing — BLOCKED (no certificate provided); installer is unsigned.
 
 ### Stage 6 — Integration validation — target: PARTIAL (external environments BLOCKED)
 - Run all locally executable API/desktop tests, including new password-change and bootstrap tests.

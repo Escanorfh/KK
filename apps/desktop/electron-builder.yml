@@ -1,18 +1,26 @@
-# Provisional local Windows x64 installer configuration for verification only.
-# Not signed and not published.
-appId: com.disbursement.desktop
-productName: Disbursement Desktop
+# SARF Windows x64 production installer configuration.
+# Unsigned: code signing certificate was not provided; do not claim signed status.
+appId: com.sarf.desktop
+productName: SARF
+artifactName: SARF-Setup-x64.exe
 electronVersion: 36.9.5
+copyright: Copyright © SARF
+icon: build/icon.ico
 directories:
   output: dist-installer
   buildResources: build
 files:
   - dist/**/*
   - package.json
+  - "!**/*.ts"
+  - "!tests/**"
+  - "!scripts/**"
 asarUnpack:
   - "**/*.node"
-npmRebuild: false
+# Native better-sqlite3 is rebuilt for the Electron ABI during the packaging step.
+npmRebuild: true
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -23,3 +31,5 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
+  shortcutName: SARF
+  uninstallDisplayName: SARF
