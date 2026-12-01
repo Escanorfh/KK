@@ -81,13 +81,13 @@ Status values: **PASS** (verified with evidence), **PARTIAL** (implemented but e
 - [ ] Full first-launch/login/create/restart/persistence/offline create/reconnect/sync/restart data-integrity sequence — BLOCKED (requires a running web server at `DESKTOP_WEB_URL`, API and database, plus interactive GUI).
 - [ ] Code signing — BLOCKED (no certificate provided); installer is unsigned.
 
-### Stage 6 — Integration validation — target: PARTIAL (external environments BLOCKED)
-- Run all locally executable API/desktop tests, including new password-change and bootstrap tests.
-- Provide scenario matrix covering auth, permits, DB attribution/transactions, offline/outbox, multi-user/device isolation, Excel and reports; mark each item honestly.
-- Acceptance: no FAIL in locally executable tests; external scenarios marked BLOCKED, not PASS.
+### Stage 6 — Integration validation — PARTIAL (external environments BLOCKED)
+- [x] Full local suite: typecheck PASS; API 69/69 PASS; desktop 30/30 PASS; no FAIL.
+- [x] Scenario matrix covering auth, forced password change, permits, DB attribution/transactions, sync/idempotency, multi-user/device isolation, CSRF, Excel, reports, offline/outbox, performance and packaging in [PHASE7-INTEGRATION.md](PHASE7-INTEGRATION.md).
+- [x] Every external scenario classified BLOCKED or PARTIAL with evidence; none falsely marked PASS.
 
-### Stage 7 — Final handover — target: PARTIAL
-- Final report with implemented items, files, commits, tests, installer status, SQL order, env requirements, bootstrap instructions, security findings, blockers and exact manual steps for the user.
+### Stage 7 — Final handover — PARTIAL
+- Final report with implemented items, files, commits, tests, installer status, SQL order, env requirements, bootstrap instructions, security findings, blockers and exact manual steps for the user: [PHASE7-HANDOVER.md](PHASE7-HANDOVER.md).
 
 ---
 
@@ -97,3 +97,9 @@ Status values: **PASS** (verified with evidence), **PARTIAL** (implemented but e
 - No destructive database operations, no production data, no direct production DB writes outside the migration runner/bootstrap.
 - No secrets in files, logs, tests, docs or agent output.
 - Every external claim is classified PASS/PARTIAL/BLOCKED/FAIL with evidence; unverified items are never marked PASS.
+
+## 4. Final deliverables
+
+- [Integration validation matrix](PHASE7-INTEGRATION.md) — scenario-by-scenario statuses and evidence.
+- [Final production handover](PHASE7-HANDOVER.md) — files, commits, tests, SQL order, bootstrap, env requirements, blockers and exact manual steps.
+- [Vercel readiness](VERCEL.md) — project roots, builds, env checklist and deployment validation checklist.
