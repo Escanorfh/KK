@@ -44,6 +44,8 @@ export class SyncEngine {
   private backoffMs = 5000;
   private maxBackoffMs = 5 * 60 * 1000;
   private stopped = false;
+  private currentSync: Promise<SyncStatus> | null = null;
+  private abortController: AbortController | null = null;
 
   constructor(opts: SyncEngineOptions) {
     this.db = opts.db;
@@ -60,9 +62,13 @@ export class SyncEngine {
     this.timer = setInterval(() => { void this.syncNow("periodic"); }, intervalMs);
   }
 
-  stop() {
+  async stop(): Promise<void> {
     this.stopped = true;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
+    this.abortController?.abort();
+    if (this.currentSync) {
+      try { await this.currentSync; } catch { /* ignore - stop should be best-effort */ }
+    }
   }
 
   getStatus(): SyncStatus {
@@ -91,38 +97,59 @@ export class SyncEngine {
 
   private emit() { this.onUpdate?.(this.getStatus()); }
 
-  async syncNow(reason = "manual"): Promise<SyncStatus> {
-    if (this.running) return this.getStatus();
-    this.running = true;
-    setSyncMeta(this.db, "last_run_at", new Date().toISOString());
-    this.emit();
-    try {
-      const auth = await this.getAuth();
-      if (!auth) {
-        setSyncMeta(this.db, "last_error", "لا توجد جلسة مصادقة صالحة للمزامنة");
-        return this.getStatus();
-      }
-      setSyncMeta(this.db, "last_user_id", auth.userId);
-      // reset any stuck processing ops from interrupted run
-      resetProcessingToPending(this.db, auth.userId);
+  async syncNow(_reason = "manual"): Promise<SyncStatus> {
+    if (this.running) return this.currentSync ?? this.getStatus();
+    if (this.stopped) return this.getStatus();
 
-      await this.pushPending(auth);
-      await this.pullChanges(auth);
-
-      setSyncMeta(this.db, "last_success_at", new Date().toISOString());
-      setSyncMeta(this.db, "last_error", "");
-      this.backoffMs = 5000;
-      return this.getStatus();
-    } catch (err: any) {
-      const msg = err?.message || "فشل المزامنة";
-      setSyncMeta(this.db, "last_error", msg);
-      // transient backoff hint (caller may schedule)
-      this.backoffMs = Math.min(this.maxBackoffMs, Math.floor(this.backoffMs * 1.8));
-      return this.getStatus();
-    } finally {
-      this.running = false;
+    const run = (async (): Promise<SyncStatus> => {
+      this.running = true;
+      this.abortController = new AbortController();
+      setSyncMeta(this.db, "last_run_at", new Date().toISOString());
       this.emit();
-    }
+      try {
+        const auth = await this.getAuth();
+        if (!auth) {
+          setSyncMeta(this.db, "last_error", "لا توجد جلسة مصادقة صالحة للمزامنة");
+          return this.getStatus();
+        }
+        if (this.stopped || this.abortController.signal.aborted) return this.getStatus();
+        setSyncMeta(this.db, "last_user_id", auth.userId);
+        // reset any stuck processing ops from interrupted run for this user only
+        resetProcessingToPending(this.db, auth.userId);
+
+        await this.pushPending(auth);
+        if (this.stopped || this.abortController.signal.aborted) return this.getStatus();
+        const pull = await this.pullChanges(auth);
+
+        if (!pull.completed) {
+          setSyncMeta(this.db, "last_error", pull.error ?? "اكتملت مزامنة جزئية؛ لا تزال هناك تغييرات قيد السحب");
+          // Do not set last_success_at - pull checkpoint advanced, but sync is incomplete.
+          return this.getStatus();
+        }
+
+        setSyncMeta(this.db, "last_success_at", new Date().toISOString());
+        setSyncMeta(this.db, "last_error", "");
+        this.backoffMs = 5000;
+        return this.getStatus();
+      } catch (err: any) {
+        if (this.stopped || this.abortController?.signal.aborted) {
+          setSyncMeta(this.db, "last_error", "تم إيقاف المزامنة قبل اكتمالها");
+          return this.getStatus();
+        }
+        const msg = err?.message || "فشل المزامنة";
+        setSyncMeta(this.db, "last_error", msg);
+        this.backoffMs = Math.min(this.maxBackoffMs, Math.floor(this.backoffMs * 1.8));
+        return this.getStatus();
+      } finally {
+        this.running = false;
+        this.abortController = null;
+        this.currentSync = null;
+        this.emit();
+      }
+    })();
+
+    this.currentSync = run;
+    return run;
   }
 
   private async apiRequest(path: string, auth: SyncAuth, init: RequestInit) {
@@ -130,7 +157,11 @@ export class SyncEngine {
     headers.set("Authorization", `Bearer ${auth.token}`);
     headers.set("Content-Type", "application/json");
     headers.set("x-device-id", auth.deviceUuid);
-    const res = await this.fetchFn(`${this.apiBase}${path}`, { ...init, headers });
+    const res = await this.fetchFn(`${this.apiBase}${path}`, {
+      ...init,
+      headers,
+      signal: this.abortController?.signal ?? init.signal,
+    });
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
     return { res, data };
@@ -138,6 +169,10 @@ export class SyncEngine {
 
   private async pushPending(auth: SyncAuth) {
     while (true) {
+      if (this.stopped || this.abortController?.signal.aborted) {
+        resetProcessingToPending(this.db, auth.userId);
+        return;
+      }
       const batch = getPendingOutboxBatch(this.db, auth.userId, this.batchSize);
       if (batch.length === 0) return;
 
@@ -222,10 +257,14 @@ export class SyncEngine {
     }
   }
 
-  private async pullChanges(auth: SyncAuth) {
+  private async pullChanges(auth: SyncAuth): Promise<{ completed: boolean; error?: string }> {
     const cursorKey = `pull_cursor:${auth.userId}`;
     let cursor = Number(getSyncMeta(this.db, cursorKey) || "0");
+    let hasMore = true;
     for (let i = 0; i < 20; i++) { // bounded pages per run
+      if (this.stopped || this.abortController?.signal.aborted) {
+        return { completed: false, error: "تم إيقاف المزامنة قبل اكتمال السحب" };
+      }
       const { res, data } = await this.apiRequest(`/api/sync/pull?cursor=${cursor}&limit=100&deviceId=${encodeURIComponent(auth.deviceUuid)}`, auth, { method: "GET" });
       if (res.status === 401 || res.status === 403) {
         throw new Error(data?.error?.message || "انتهت الجلسة، يرجى تسجيل الدخول مرة أخرى");
@@ -234,7 +273,7 @@ export class SyncEngine {
 
       const payload = data?.data ?? data;
       const nextCursor = Number(payload?.nextCursor ?? cursor);
-      const hasMore = Boolean(payload?.hasMore);
+      hasMore = Boolean(payload?.hasMore);
       const permits = Array.isArray(payload?.permits) ? payload.permits : [];
       const items = Array.isArray(payload?.items) ? payload.items : [];
       const refData = payload?.referenceData ?? {};
@@ -251,7 +290,11 @@ export class SyncEngine {
 
       cursor = nextCursor;
       this.emit();
-      if (!hasMore) return;
+      if (!hasMore) return { completed: true };
     }
+    if (hasMore) {
+      return { completed: false, error: "اكتملت مزامنة جزئية؛ لا تزال هناك تغييرات قيد السحب" };
+    }
+    return { completed: true };
   }
 }

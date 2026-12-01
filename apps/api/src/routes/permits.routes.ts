@@ -55,7 +55,7 @@ permitsRouter.get("/api/permits", async (req, res, next) => {
     if (!q.success) {
       return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معلمات البحث غير صالحة", details: q.error.flatten() } });
     }
-    const result = await listPermits(q.data);
+    const result = await listPermits(q.data, req.auth!.user.id);
     res.json({ data: result.rows, total: result.total, limit: q.data.limit ?? 50, offset: q.data.offset ?? 0 });
   } catch (err) { next(err); }
 });
@@ -64,7 +64,7 @@ permitsRouter.get("/api/permits/:id", async (req, res, next) => {
   try {
     const id = z.string().uuid().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معرّف غير صالح" } });
-    const permit = await getPermitDetailById(id.data);
+    const permit = await getPermitDetailById(id.data, req.auth!.user.id);
     if (!permit) return res.status(404).json({ error: { code: "NOT_FOUND", message: "إذن الصرف غير موجود" } });
     res.json({ data: permit });
   } catch (err) { next(err); }
@@ -116,10 +116,16 @@ permitsRouter.get("/api/permits/:id/audit", async (req, res, next) => {
   try {
     const id = z.string().uuid().safeParse(req.params.id);
     if (!id.success) return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معرّف غير صالح" } });
-    const permit = await getPermitDetailById(id.data);
-    // also allow deleted? getPermitDetailById filters deleted_at; but audit for deleted permit should be viewable.
-    // We'll just query audit logs directly by entity.
-    const result = await listAuditLogs({ entityType: "disbursement_permit", entityId: id.data, limit: 100, offset: 0 });
+    // getPermitDetailById filters deleted_at, but audit for a deleted permit should
+    // still be viewable by its owner, so fall back to the owner-scoped audit rows.
+    const permit = await getPermitDetailById(id.data, req.auth!.user.id);
+    const result = await listAuditLogs({
+      userId: req.auth!.user.id,
+      entityType: "disbursement_permit",
+      entityId: id.data,
+      limit: 100,
+      offset: 0,
+    });
     if (!permit && result.total === 0) return res.status(404).json({ error: { code: "NOT_FOUND", message: "إذن الصرف غير موجود" } });
     res.json({ data: result.rows, total: result.total });
   } catch (err) { next(err); }

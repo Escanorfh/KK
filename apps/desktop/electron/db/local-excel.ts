@@ -237,25 +237,43 @@ export async function commitLocalImport(db: SqliteDb, buffer: Buffer, fileName: 
   return { operationId, status: "committed", totalRows: preview.totalRows, validPermitCount: preview.validPermitCount, invalidRowCount: preview.invalidRowCount, acceptedPermitCount: createdPermitIds.length, rejectedRowCount: preview.invalidRowCount, errors: preview.errors, createdPermitIds };
 }
 
-export function listLocalImportHistory(db: SqliteDb, limit = 20) {
-  const rows = db.prepare("SELECT key, value, updated_at FROM local_meta WHERE key LIKE 'import_history:%' ORDER BY updated_at DESC LIMIT ?").all(Math.min(Math.max(limit, 1), 200)) as Array<{ key: string; value: string; updated_at: string }>;
-  const data = rows.map((r) => {
-    const parsed = JSON.parse(r.value);
-    return { id: r.key, operation_id: parsed.operationId, status: parsed.status, file_name: parsed.fileName, total_rows: parsed.totalRows, valid_rows: parsed.validPermitCount, invalid_rows: parsed.invalidRowCount, accepted_rows: parsed.acceptedPermitCount, rejected_rows: parsed.rejectedRowCount, created_at: parsed.createdAt, local: true };
-  });
+export function listLocalImportHistory(db: SqliteDb, userId: string, limit = 20) {
+  // Scan a bounded window then filter by user; import history is small/local.
+  const rows = db.prepare("SELECT key, value, updated_at FROM local_meta WHERE key LIKE 'import_history:%' ORDER BY updated_at DESC LIMIT ?").all(500) as Array<{ key: string; value: string; updated_at: string }>;
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 200);
+  const data = rows
+    .map((r) => {
+      const parsed = JSON.parse(r.value);
+      return { parsed, key: r.key };
+    })
+    .filter(({ parsed }) => parsed.userId === userId)
+    .slice(0, safeLimit)
+    .map(({ parsed, key }) => ({
+      id: key,
+      operation_id: parsed.operationId,
+      status: parsed.status,
+      file_name: parsed.fileName,
+      total_rows: parsed.totalRows,
+      valid_rows: parsed.validPermitCount,
+      invalid_rows: parsed.invalidRowCount,
+      accepted_rows: parsed.acceptedPermitCount,
+      rejected_rows: parsed.rejectedRowCount,
+      created_at: parsed.createdAt,
+      local: true,
+    }));
   return { total: data.length, data };
 }
 
-export async function buildLocalExport(db: SqliteDb, filters: any = {}): Promise<Buffer> {
-  const where: string[] = [];
-  const params: any[] = [];
+export async function buildLocalExport(db: SqliteDb, userId: string, filters: any = {}): Promise<Buffer> {
+  const where: string[] = ["p.created_by_user_id = ?"];
+  const params: any[] = [userId];
   if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
   if (filters.projectId) { where.push("p.project_id = ?"); params.push(filters.projectId); }
   if (filters.sectorId) { where.push("p.sector_id = ?"); params.push(filters.sectorId); }
   if (filters.requestingEntityId) { where.push("p.requesting_entity_id = ?"); params.push(filters.requestingEntityId); }
   if (filters.dateFrom) { where.push("p.permit_date >= ?"); params.push(filters.dateFrom); }
   if (filters.dateTo) { where.push("p.permit_date <= ?"); params.push(filters.dateTo); }
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const whereSql = `WHERE ${where.join(" AND ")}`;
   const rows = db.prepare(`SELECT p.*, pr.name as project_name, s.name as sector_name, re.name as requesting_entity_name, cu.display_name as creator_display_name,
       i.line_number, i.item_name, i.quantity, u.name as unit_name, i.unit_text, i.notes as item_notes
     FROM local_permits p

@@ -55,18 +55,18 @@ syncRouter.get("/api/sync/pull", async (req, res, next) => {
       });
     }
 
-    const deviceUuid = typeof req.query.deviceId === "string" ? req.query.deviceId : undefined;
-    if (deviceUuid) {
-      const auth = req.auth!;
-      const device = await findDeviceByUuidForUser(deviceUuid, auth.user.id);
-      if (!device || device.status !== "active") {
-        return res.status(403).json({
-          error: { code: "DEVICE_NOT_AUTHORIZED", message: "الجهاز غير مسجل أو غير مصرح لهذا المستخدم" },
-        });
-      }
+    const auth = req.auth!;
+    const device = await findDeviceByUuidForUser(parsed.data.deviceId, auth.user.id);
+    if (!device || device.status !== "active") {
+      return res.status(403).json({
+        error: { code: "DEVICE_NOT_AUTHORIZED", message: "الجهاز غير مسجل أو غير مصرح لهذا المستخدم" },
+      });
     }
 
-    const changes = await listChangesSince(parsed.data.cursor, parsed.data.limit);
+    const changes = await listChangesSince(parsed.data.cursor, parsed.data.limit, {
+      userId: auth.user.id,
+      deviceId: device.id,
+    });
     return res.status(200).json({ data: changes });
   } catch (err) {
     next(err);

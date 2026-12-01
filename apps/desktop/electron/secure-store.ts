@@ -6,27 +6,28 @@ function tokenPath() {
   return path.join(app.getPath("userData"), "secure", "session.bin");
 }
 
-export function saveToken(token: string): void {
+export function saveToken(token: string): boolean {
+  if (!safeStorage.isEncryptionAvailable()) {
+    // Fail closed: never persist a reversible bearer token on disk.
+    return false;
+  }
   const p = tokenPath();
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  if (safeStorage.isEncryptionAvailable()) {
-    const buf = safeStorage.encryptString(token);
-    fs.writeFileSync(p, buf);
-    return;
-  }
-  // Fallback: store as base64 with restrictive note; not ideal but better than plaintext in sqlite
-  fs.writeFileSync(p, Buffer.from(token, "utf8").toString("base64"), { encoding: "utf8", mode: 0o600 });
+  const buf = safeStorage.encryptString(token);
+  fs.writeFileSync(p, buf, { mode: 0o600 });
+  return true;
 }
 
 export function loadToken(): string | null {
   const p = tokenPath();
   if (!fs.existsSync(p)) return null;
+  if (!safeStorage.isEncryptionAvailable()) {
+    // Cannot safely decrypt or verify legacy fallback files; fail closed.
+    return null;
+  }
   try {
     const raw = fs.readFileSync(p);
-    if (safeStorage.isEncryptionAvailable()) {
-      return safeStorage.decryptString(raw);
-    }
-    return Buffer.from(raw.toString("utf8"), "base64").toString("utf8");
+    return safeStorage.decryptString(raw);
   } catch {
     return null;
   }

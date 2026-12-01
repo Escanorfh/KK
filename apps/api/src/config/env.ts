@@ -14,6 +14,9 @@ const envSchema = z.object({
   AUTH_COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
   AUTH_COOKIE_DOMAIN: z.string().optional(),
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
+  // Optional extra origins trusted for cookie-authenticated state-changing requests.
+  // Expected CORS origins are always trusted; this is only for additional first-party clients.
+  CSRF_ALLOWED_ORIGINS: z.string().optional(),
   LOGIN_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
 });
@@ -42,6 +45,27 @@ export function getCorsOrigins(): string[] {
     .CORS_ORIGIN.split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** Canonicalize an Origin header value (scheme://host[:port]) for exact comparison. */
+export function normalizeOrigin(value: string): string {
+  try {
+    return new URL(value.trim()).origin;
+  } catch {
+    return "";
+  }
+}
+
+/** Origins trusted by the CSRF check: configured CORS origins plus optional first-party extras. */
+export function getCsrfAllowedOrigins(): string[] {
+  const extra = (getEnv().CSRF_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const origins = [...getCorsOrigins(), ...extra]
+    .map(normalizeOrigin)
+    .filter(Boolean);
+  return Array.from(new Set(origins));
 }
 
 export function isProduction(): boolean {

@@ -9,6 +9,9 @@ export interface MigrationResult {
 
 const MIGRATIONS_TABLE = "schema_migrations";
 
+// Deterministic session-level advisory lock key ("SARF" / "MIGR").
+export const MIGRATION_ADVISORY_LOCK_KEY = [0x53415246, 0x4d494752] as const;
+
 async function ensureMigrationsTable(): Promise<void> {
   await getPool().query(`
     CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE} (
@@ -27,6 +30,29 @@ async function getAppliedMigrations(): Promise<Set<string>> {
 }
 
 export async function runMigrations(migrationsDir: string): Promise<MigrationResult> {
+  const lockClient = await getPool().connect();
+  let runError: unknown;
+  try {
+    await lockClient.query("SELECT pg_advisory_lock($1, $2)", [...MIGRATION_ADVISORY_LOCK_KEY]);
+    try {
+      return await applyMigrations(migrationsDir);
+    } catch (error) {
+      runError = error;
+      throw error;
+    } finally {
+      try {
+        await lockClient.query("SELECT pg_advisory_unlock($1, $2)", [...MIGRATION_ADVISORY_LOCK_KEY]);
+      } catch (unlockError) {
+        console.error("Failed to release migration advisory lock", unlockError);
+        if (runError === undefined) throw unlockError;
+      }
+    }
+  } finally {
+    lockClient.release();
+  }
+}
+
+async function applyMigrations(migrationsDir: string): Promise<MigrationResult> {
   await ensureMigrationsTable();
   const appliedSet = await getAppliedMigrations();
 

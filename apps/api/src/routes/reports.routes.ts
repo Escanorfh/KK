@@ -19,7 +19,7 @@ reportsRouter.get("/api/reports/permits", async (req, res, next) => {
     if (!q.success) {
       return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معلمات التقرير غير صالحة", details: q.error.flatten() } });
     }
-    const report = await getPermitReports(q.data);
+    const report = await getPermitReports(q.data, req.auth!.user.id);
     res.json({ data: report });
   } catch (err) { next(err); }
 });

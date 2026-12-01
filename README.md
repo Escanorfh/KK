@@ -4,7 +4,7 @@ Digital Disbursement & Gate Movement Management System.
 
 ## Current Status
 
-**Phase 5 (Excel Import/Export & Reporting) — implemented locally; pending external Wasmer deployment verification.**
+**Phase 6 (Production Hardening & Deployment Readiness) — local hardening implemented; pending external Wasmer/Vercel/Windows packaging verification.**
 
 Implemented:
 - Phase 1 scaffold, Phase 2 auth/database foundation, Phase 3 business modules, Phase 4 offline sync
@@ -14,6 +14,7 @@ Implemented:
 - Operational reports: totals and counts by project, sector, requesting entity, top item names, quantity by unit, daily and monthly counts; quantities are aggregated only within the same registered unit
 - Offline desktop Excel: local preview/commit/export/history backed by SQLite and the Outbox, with local-only/pending-sync states; no offline reference-data administration
 - Security: authenticated endpoints, 5MB upload limit, `.xlsx` extension + MIME + ZIP signature checks, malformed workbook rejection, no formula execution on import, formula-injection-safe export, bounded large exports
+- Phase 6 hardening: CSRF/origin checks, owner-scoped API and local reads, sync idempotency/concurrency/cross-account fixes, in-flight outbox protection, bounded DB connections/timeouts, serialized migrations, additive hardening migration `005_hardening.sql`, Electron navigation/permission restrictions, and reproducible local performance tests
 - Tests: API (Vitest/Supertest against isolated PostgreSQL), desktop (Vitest against temporary SQLite), workspace typechecks, workspace builds
 
 Not verified/deployed yet:
@@ -71,6 +72,7 @@ See [.env.example](.env.example). Never commit real secrets. Never put DB/auth s
 - [OFFLINE_SYNC.md](docs/OFFLINE_SYNC.md)
 - [DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - [SECURITY.md](docs/SECURITY.md)
+- [PHASE6.md](docs/PHASE6.md)
 
 ## Deployment
 Planned: Vercel (web/api) + Wasmer (PostgreSQL) + Electron Windows installer. No deployment performed. No credentials included.

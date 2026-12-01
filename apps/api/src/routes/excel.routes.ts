@@ -82,7 +82,7 @@ excelRouter.get("/api/excel/import/history", async (req, res, next) => {
   try {
     const limit = Number(req.query.limit ?? 50);
     const offset = Number(req.query.offset ?? 0);
-    const result = await listImportHistory(limit, offset);
+    const result = await listImportHistory(req.auth!.user.id, limit, offset);
     res.json(result);
   } catch (err) { next(err); }
 });
@@ -99,7 +99,7 @@ excelRouter.get("/api/excel/export/permits", async (req, res, next) => {
     if (!q.success) {
       return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معلمات التصدير غير صالحة", details: q.error.flatten() } });
     }
-    const buf = await buildExportWorkbook(q.data);
+    const buf = await buildExportWorkbook(q.data, req.auth!.user.id);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''%D8%AA%D8%B5%D8%AF%D9%8A%D8%B1_%D8%A3%D8%B0%D9%88%D9%86%D8%A7%D8%AA_%D8%A7%D9%84%D8%B5%D8%B1%D9%81.xlsx");
     res.send(buf);

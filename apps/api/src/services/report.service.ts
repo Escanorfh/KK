@@ -9,9 +9,10 @@ export interface ReportFilters {
   creatorId?: string;
 }
 
-function buildWhere(filters: ReportFilters) {
+function buildWhere(filters: ReportFilters, userId: string) {
   const where: string[] = ["p.deleted_at IS NULL"];
-  const params: unknown[] = [];
+  const params: unknown[] = [userId];
+  where.push(`p.created_by_user_id = $1`);
   if (filters.dateFrom) { params.push(filters.dateFrom); where.push(`p.permit_date >= $${params.length}`); }
   if (filters.dateTo) { params.push(filters.dateTo); where.push(`p.permit_date <= $${params.length}`); }
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
@@ -21,8 +22,8 @@ function buildWhere(filters: ReportFilters) {
   return { whereSql: `WHERE ${where.join(" AND ")}`, params };
 }
 
-export async function getPermitReports(filters: ReportFilters) {
-  const { whereSql, params } = buildWhere(filters);
+export async function getPermitReports(filters: ReportFilters, userId: string) {
+  const { whereSql, params } = buildWhere(filters, userId);
 
   const totalRes = await query<{ count: string }>(
     `SELECT COUNT(*)::text AS count FROM disbursement_permits p ${whereSql}`, params

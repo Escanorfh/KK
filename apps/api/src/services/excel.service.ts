@@ -440,17 +440,21 @@ export async function commitImport(buffer: Buffer, fileName: string, operationId
   return { operationId, status: "committed", totalRows: preview.totalRows, validPermitCount: preview.validPermitCount, invalidRowCount: preview.invalidRowCount, acceptedPermitCount: preview.validPermits.length, rejectedRowCount: preview.invalidRowCount, errors: preview.errors, createdPermitIds };
 }
 
-export async function listImportHistory(limit = 50, offset = 0) {
+export async function listImportHistory(userId: string, limit = 50, offset = 0) {
   const lim = Math.min(Math.max(limit, 1), 200);
   const off = Math.max(offset, 0);
-  const count = await query<{ count: string }>("SELECT COUNT(*)::text AS count FROM import_operations");
+  const count = await query<{ count: string }>(
+    "SELECT COUNT(*)::text AS count FROM import_operations WHERE user_id = $1",
+    [userId],
+  );
   const res = await query<any>(
     `SELECT io.*, u.display_name AS user_display_name
      FROM import_operations io
      LEFT JOIN users u ON u.id = io.user_id
+     WHERE io.user_id = $1
      ORDER BY io.created_at DESC
-     LIMIT $1 OFFSET $2`,
-    [lim, off]
+     LIMIT $2 OFFSET $3`,
+    [userId, lim, off]
   );
   return { total: Number(count.rows[0]?.count ?? 0), data: res.rows };
 }
@@ -474,9 +478,10 @@ export interface ExportFilters {
   includeDeleted?: boolean;
 }
 
-export async function buildExportWorkbook(filters: ExportFilters): Promise<Buffer> {
+export async function buildExportWorkbook(filters: ExportFilters, userId: string): Promise<Buffer> {
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: unknown[] = [userId];
+  where.push(`p.created_by_user_id = $1`);
   if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
   if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }

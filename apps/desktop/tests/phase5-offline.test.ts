@@ -103,7 +103,7 @@ describe("Phase 5 - offline Excel import/export with Outbox", () => {
     expect(outbox[0].device_uuid).toBe(deviceUuid);
     expect(JSON.parse(outbox[0].payload_json).permitNumber).toBe("1001");
 
-    const history = listLocalImportHistory(db);
+    const history = listLocalImportHistory(db, userId);
     expect(history.data[0].operation_id).toBe(opId);
     expect(history.data[0].status).toBe("committed");
     expect(history.data[0].local).toBe(true);
@@ -125,7 +125,7 @@ describe("Phase 5 - offline Excel import/export with Outbox", () => {
     const result = await commitLocalImport(db, buf, "import.xlsx", opId, "cancel", userId, deviceUuid);
     expect(result.status).toBe("cancelled");
     expect(db.prepare("SELECT COUNT(*) as c FROM local_permits").get()).toMatchObject({ c: 0 });
-    expect(listLocalImportHistory(db).data[0].status).toBe("cancelled");
+    expect(listLocalImportHistory(db, userId).data[0].status).toBe("cancelled");
   });
 
   it("rejects unknown references and duplicate rows while importing valid rows only", async () => {
@@ -153,14 +153,14 @@ describe("Phase 5 - offline Excel import/export with Outbox", () => {
     ]);
     await commitLocalImport(db, buf, "import.xlsx", crypto.randomUUID(), "import_valid", userId, deviceUuid);
 
-    const exported = await buildLocalExport(db, {});
+    const exported = await buildLocalExport(db, userId, {});
     const wb = await loadWorkbook(exported);
     const ws = wb.getWorksheet("أذونات_الصرف")!;
     expect(ws.getCell("H2").value).toBe("صنف 1");
     expect(typeof ws.getCell("I2").value).toBe("number");
     expect(ws.getCell("N2").value).toBe("pending_create");
 
-    const report = getLocalPermitReports(db, {});
+    const report = getLocalPermitReports(db, userId, {});
     expect(report.totalPermits).toBe(2);
     expect(report.isLocal).toBe(true);
     expect(report.quantityByUnit).toHaveLength(1);

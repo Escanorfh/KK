@@ -1,4 +1,6 @@
-# Security (Phase 4)
+# Security
+
+Phase 6 findings, fixes and remaining risks are recorded in [PHASE6.md](PHASE6.md).
 
 ## Implemented Controls
 
@@ -37,6 +39,8 @@
 - Generic 500 error response; no stack traces or internal details exposed.
 - Request logging avoids secrets; audit metadata excludes passwords/tokens/hashes.
 - Sync push is bounded (max 100 ops), idempotent, and transactionally records results.
+- Cookie-authenticated mutations require a trusted same-origin/first-party origin; Bearer clients remain supported.
+- Permits, audit, Excel history/export, reports, sync pull and local desktop exports are owner-scoped.
 
 ### Database Safety
 - Parameterized queries via `pg` - SQL injection protection.
@@ -47,8 +51,9 @@
 - `contextIsolation=true`, `nodeIntegration=false`, `sandbox=true` in BrowserWindow.
 - Narrow preload API only; no arbitrary SQL/file IPC. Inputs validated in main process.
 - SQLite stored in Electron `userData`, not install directory; FK/WAL enabled.
-- Raw auth token stored in Electron `safeStorage`-encrypted file, not in SQLite. Cached session/user tables contain metadata only.
-- Pending outbox operations are user-scoped; account switching/session expiry does not delete pending ops.
+- Raw auth token stored in Electron `safeStorage`-encrypted file, not in SQLite; when OS encryption is unavailable the app fails closed instead of persisting a reversible token. Cached session/user tables contain metadata only.
+- Pending outbox operations are user-scoped; account switching/session expiry does not delete pending ops. In-flight `processing` operations are immutable until retry resolution.
+- Navigation, window opening and renderer permissions are deny-by-default with an expected-origin allowlist.
 
 ## Open / Future
 - Argon2id migration if desired (not required now).

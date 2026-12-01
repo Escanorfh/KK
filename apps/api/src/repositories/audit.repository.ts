@@ -48,6 +48,7 @@ export async function writeAuditLogWithClient(client: PoolClient, input: AuditLo
 }
 
 export async function listAuditLogs(filters: {
+  userId: string;
   entityType?: string;
   entityId?: string;
   action?: string;
@@ -55,7 +56,8 @@ export async function listAuditLogs(filters: {
   offset?: number;
 }): Promise<{ rows: AuditLogRow[]; total: number }> {
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: unknown[] = [filters.userId];
+  where.push(`a.user_id = $1`);
   if (filters.entityType) {
     params.push(filters.entityType);
     where.push(`a.entity_type = $${params.length}`);

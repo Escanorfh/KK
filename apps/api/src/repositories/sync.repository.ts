@@ -32,6 +32,8 @@ interface IdemRow {
   result: any;
 }
 
+// Only read an existing claim after an insert conflict. FOR UPDATE makes a loser
+// wait for the winning transaction to commit, so it can never replay a pending record.
 async function getIdem(client: PoolClient, userId: string, deviceId: string, idempotencyKey: string): Promise<IdemRow | null> {
   const res = await client.query<IdemRow>(
     `SELECT id, status, result FROM sync_idempotency_records WHERE user_id=$1 AND device_id=$2 AND idempotency_key=$3 FOR UPDATE`,
@@ -40,16 +42,50 @@ async function getIdem(client: PoolClient, userId: string, deviceId: string, ide
   return res.rows[0] ?? null;
 }
 
-async function putIdem(client: PoolClient, op: SyncOpInput, status: IdemRow["status"], result: any) {
+type IdemClaim =
+  | { claimed: true; id: string }
+  | { claimed: false; result: SyncOpResult };
+
+function storedResult(row: IdemRow): SyncOpResult {
+  return { ...(row.result ?? {}), status: row.status } as SyncOpResult;
+}
+
+// The unique (user_id, device_id, idempotency_key) row is the claim itself.
+// Exactly one transaction gets a row back from INSERT ... DO NOTHING; every
+// other transaction only reads and returns the winner's committed result.
+async function claimIdem(client: PoolClient, op: SyncOpInput): Promise<IdemClaim> {
+  for (;;) {
+    const claimed = await client.query<{ id: string }>(
+      `INSERT INTO sync_idempotency_records
+         (user_id, device_id, idempotency_key, operation_id, entity_type, entity_id, operation_type, status, result)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'failed',$8::jsonb)
+       ON CONFLICT (user_id, device_id, idempotency_key) DO NOTHING
+       RETURNING id`,
+      [
+        op.userId, op.deviceId, op.idempotencyKey, op.operationId,
+        op.entityType, op.entityId, op.operationType,
+        JSON.stringify({ operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "IN_PROGRESS" }),
+      ],
+    );
+    const id = claimed.rows[0]?.id;
+    if (id) return { claimed: true, id };
+
+    const existing = await getIdem(client, op.userId, op.deviceId, op.idempotencyKey);
+    if (existing) return { claimed: false, result: storedResult(existing) };
+    // A conflicting transaction rolled back; retry the claim instead of applying.
+  }
+}
+
+// Only the claim owner may finalize its own row. No ON CONFLICT upsert here:
+// a losing transaction must never overwrite the winner's status/result.
+async function putIdem(client: PoolClient, claimId: string, status: IdemRow["status"], result: SyncOpResult) {
   await client.query(
-    `INSERT INTO sync_idempotency_records (user_id, device_id, idempotency_key, operation_id, entity_type, entity_id, operation_type, status, result)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb)
-     ON CONFLICT (user_id, device_id, idempotency_key) DO UPDATE SET status=EXCLUDED.status, result=EXCLUDED.result, updated_at=NOW()`,
-    [op.userId, op.deviceId, op.idempotencyKey, op.operationId, op.entityType, op.entityId, op.operationType, status, JSON.stringify(result)],
+    `UPDATE sync_idempotency_records SET status=$2, result=$3::jsonb, updated_at=NOW() WHERE id=$1`,
+    [claimId, status, JSON.stringify(result)],
   );
 }
 
-async function getPermitDetail(client: PoolClient, permitId: string) {
+async function getPermitDetail(client: PoolClient, permitId: string, userId?: string) {
   const res = await client.query<any>(
     `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.project_id, p.sector_id,
             p.requesting_entity_id, p.notes, p.created_by_user_id, p.updated_by_user_id,
@@ -62,8 +98,8 @@ async function getPermitDetail(client: PoolClient, permitId: string) {
      LEFT JOIN sectors s ON s.id=p.sector_id
      JOIN requesting_entities re ON re.id=p.requesting_entity_id
      JOIN users u ON u.id=p.created_by_user_id
-     WHERE p.id=$1`,
-    [permitId],
+     WHERE p.id=$1 ${userId ? "AND p.created_by_user_id=$2" : ""}`,
+    userId ? [permitId, userId] : [permitId],
   );
   const row = res.rows[0];
   if (!row) return null;
@@ -86,20 +122,22 @@ async function insertItems(client: PoolClient, permitId: string, items: any[]) {
   }
 }
 
-async function applyCreate(client: PoolClient, op: SyncOpInput): Promise<SyncOpResult> {
+async function applyCreate(client: PoolClient, op: SyncOpInput, claimId: string): Promise<SyncOpResult> {
   const parsed = createPermitSchema.safeParse(op.payload);
   if (!parsed.success) {
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "VALIDATION_ERROR", message: "بيانات العملية غير صالحة" };
-    await putIdem(client, op, "failed", result);
+    await putIdem(client, claimId, "failed", result);
     return result;
   }
   const p = parsed.data;
-  // If permit already exists, treat as idempotent success if same entity; else conflict.
+  // Replays of the same operation are handled by the idempotency claim before
+  // reaching this function. An existing entity id under a different key is a
+  // duplicate entity (possibly from another owner/payload), never a success.
   const existing = await client.query<any>(`SELECT id, version FROM disbursement_permits WHERE id=$1`, [op.entityId]);
   if (existing.rows[0]) {
-    const detail = await getPermitDetail(client, op.entityId);
-    const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "succeeded", entityId: op.entityId, serverVersion: detail?.version ?? existing.rows[0].version, serverPermit: detail };
-    await putIdem(client, op, "succeeded", result);
+    const detail = await getPermitDetail(client, op.entityId, op.userId);
+    const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "conflict", code: "ENTITY_EXISTS", message: "معرّف الإذن موجود بالفعل", entityId: op.entityId, serverVersion: detail?.version ?? existing.rows[0].version, serverPermit: detail };
+    await putIdem(client, claimId, "conflict", result);
     return result;
   }
 
@@ -117,30 +155,33 @@ async function applyCreate(client: PoolClient, op: SyncOpInput): Promise<SyncOpR
     metadata: { after: detail, sync: { operationId: op.operationId, idempotencyKey: op.idempotencyKey } },
   });
   const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "succeeded", entityId: op.entityId, serverVersion: detail?.version ?? 1, serverPermit: detail };
-  await putIdem(client, op, "succeeded", result);
+  await putIdem(client, claimId, "succeeded", result);
   return result;
 }
 
-async function applyUpdate(client: PoolClient, op: SyncOpInput): Promise<SyncOpResult> {
+async function applyUpdate(client: PoolClient, op: SyncOpInput, claimId: string): Promise<SyncOpResult> {
   const parsed = createPermitSchema.safeParse(op.payload);
   if (!parsed.success) {
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "VALIDATION_ERROR", message: "بيانات العملية غير صالحة" };
-    await putIdem(client, op, "failed", result);
+    await putIdem(client, claimId, "failed", result);
     return result;
   }
   const p = parsed.data;
-  const currentRes = await client.query<any>(`SELECT * FROM disbursement_permits WHERE id=$1 FOR UPDATE`, [op.entityId]);
+  const currentRes = await client.query<any>(
+    `SELECT * FROM disbursement_permits WHERE id=$1 AND created_by_user_id=$2 FOR UPDATE`,
+    [op.entityId, op.userId],
+  );
   const current = currentRes.rows[0];
   if (!current || current.deleted_at) {
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "NOT_FOUND", message: "السجل غير موجود على الخادم" };
-    await putIdem(client, op, "failed", result);
+    await putIdem(client, claimId, "failed", result);
     return result;
   }
   const baseVersion = op.baseVersion ?? (typeof (op.payload as any)?.baseVersion === "number" ? (op.payload as any).baseVersion : undefined);
   if (typeof baseVersion !== "number" || current.version !== baseVersion) {
     const detail = await getPermitDetail(client, op.entityId);
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "conflict", code: "VERSION_CONFLICT", message: "تعارض إصدار", serverVersion: current.version, serverPermit: detail };
-    await putIdem(client, op, "conflict", result);
+    await putIdem(client, claimId, "conflict", result);
     return result;
   }
   const before = await getPermitDetail(client, op.entityId);
@@ -158,30 +199,32 @@ async function applyUpdate(client: PoolClient, op: SyncOpInput): Promise<SyncOpR
     metadata: { before, after: detail, sync: { operationId: op.operationId, idempotencyKey: op.idempotencyKey } },
   });
   const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "succeeded", entityId: op.entityId, serverVersion: detail?.version, serverPermit: detail };
-  await putIdem(client, op, "succeeded", result);
+  await putIdem(client, claimId, "succeeded", result);
   return result;
 }
 
-async function applyDelete(client: PoolClient, op: SyncOpInput): Promise<SyncOpResult> {
-  const p = op.payload ?? {};
-  const currentRes = await client.query<any>(`SELECT * FROM disbursement_permits WHERE id=$1 FOR UPDATE`, [op.entityId]);
+async function applyDelete(client: PoolClient, op: SyncOpInput, claimId: string): Promise<SyncOpResult> {
+  const currentRes = await client.query<any>(
+    `SELECT * FROM disbursement_permits WHERE id=$1 AND created_by_user_id=$2 FOR UPDATE`,
+    [op.entityId, op.userId],
+  );
   const current = currentRes.rows[0];
   if (!current) {
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "succeeded", entityId: op.entityId, serverVersion: null };
-    await putIdem(client, op, "succeeded", result);
+    await putIdem(client, claimId, "succeeded", result);
     return result;
   }
   if (current.deleted_at) {
     const detail = await getPermitDetail(client, op.entityId);
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "succeeded", entityId: op.entityId, serverVersion: current.version, serverPermit: detail };
-    await putIdem(client, op, "succeeded", result);
+    await putIdem(client, claimId, "succeeded", result);
     return result;
   }
   const baseVersion = op.baseVersion ?? (typeof (op.payload as any)?.baseVersion === "number" ? (op.payload as any).baseVersion : undefined);
   if (typeof baseVersion !== "number" || current.version !== baseVersion) {
     const detail = await getPermitDetail(client, op.entityId);
     const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "conflict", code: "VERSION_CONFLICT", message: "تعارض إصدار", serverVersion: current.version, serverPermit: detail };
-    await putIdem(client, op, "conflict", result);
+    await putIdem(client, claimId, "conflict", result);
     return result;
   }
   const before = await getPermitDetail(client, op.entityId);
@@ -195,7 +238,7 @@ async function applyDelete(client: PoolClient, op: SyncOpInput): Promise<SyncOpR
     metadata: { before, after: { deletedAt: detail?.deleted_at, version: detail?.version }, sync: { operationId: op.operationId, idempotencyKey: op.idempotencyKey } },
   });
   const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "succeeded", entityId: op.entityId, serverVersion: detail?.version, serverPermit: detail };
-  await putIdem(client, op, "succeeded", result);
+  await putIdem(client, claimId, "succeeded", result);
   return result;
 }
 
@@ -206,9 +249,10 @@ function isPermanentPgError(err: any): boolean {
 
 export async function applySyncOperation(op: SyncOpInput): Promise<SyncOpResult> {
   return withTransaction(async (client) => {
-    const existing = await getIdem(client, op.userId, op.deviceId, op.idempotencyKey);
-    if (existing) {
-      return { operationId: op.operationId, idempotencyKey: op.idempotencyKey, ...existing.result, status: existing.status } as SyncOpResult;
+    const claim = await claimIdem(client, op);
+    if (!claim.claimed) {
+      // Concurrent/duplicate replay: return exactly what the claim owner stored.
+      return claim.result;
     }
 
     await client.query("SAVEPOINT sync_op");
@@ -216,16 +260,16 @@ export async function applySyncOperation(op: SyncOpInput): Promise<SyncOpResult>
       let result: SyncOpResult;
       if (op.entityType !== "disbursement_permit") {
         result = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "UNSUPPORTED_ENTITY", message: "نوع الكيان غير مدعوم" };
-        await putIdem(client, op, "failed", result);
+        await putIdem(client, claim.id, "failed", result);
       } else if (op.operationType === "create") {
-        result = await applyCreate(client, op);
+        result = await applyCreate(client, op, claim.id);
       } else if (op.operationType === "update") {
-        result = await applyUpdate(client, op);
+        result = await applyUpdate(client, op, claim.id);
       } else if (op.operationType === "delete") {
-        result = await applyDelete(client, op);
+        result = await applyDelete(client, op, claim.id);
       } else {
         result = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "UNSUPPORTED_OP", message: "عملية غير مدعومة" };
-        await putIdem(client, op, "failed", result);
+        await putIdem(client, claim.id, "failed", result);
       }
       await client.query("RELEASE SAVEPOINT sync_op");
       return result;
@@ -233,7 +277,7 @@ export async function applySyncOperation(op: SyncOpInput): Promise<SyncOpResult>
       await client.query("ROLLBACK TO SAVEPOINT sync_op");
       if (isPermanentPgError(err)) {
         const result: SyncOpResult = { operationId: op.operationId, idempotencyKey: op.idempotencyKey, status: "failed", code: "INVALID_REFERENCE", message: "بيانات العملية غير صالحة أو مرجع مفقود" };
-        await putIdem(client, op, "failed", result);
+        await putIdem(client, claim.id, "failed", result);
         await client.query("RELEASE SAVEPOINT sync_op");
         return result;
       }
@@ -242,25 +286,39 @@ export async function applySyncOperation(op: SyncOpInput): Promise<SyncOpResult>
   });
 }
 
-export async function listChangesSince(cursor: number, limit: number) {
+export interface SyncFeedScope {
+  userId: string;
+  // The authenticated device is verified by the route; the feed itself is
+  // scoped by user attribution so a reassigned device cannot leak old data.
+  deviceId?: string;
+}
+
+export async function listChangesSince(cursor: number, limit: number, scope: SyncFeedScope) {
   const lim = Math.min(Math.max(limit, 1), 200);
 
   // Unified change feed ordered by global sync_seq for reliable cursor advancement.
+  // Only rows attributed to the authenticated user are visible; cursor values
+  // remain global sequence positions, so replay/advance semantics are unchanged.
   const feed = await query<{ entity_type: string; entity_id: string; sync_seq: string }>(
     `SELECT entity_type, entity_id, sync_seq::text AS sync_seq FROM (
-       SELECT 'project'::text AS entity_type, id::text AS entity_id, sync_seq FROM projects WHERE sync_seq > $1
+       SELECT 'project'::text AS entity_type, id::text AS entity_id, sync_seq FROM projects
+        WHERE sync_seq > $1 AND (created_by_user_id = $3 OR updated_by_user_id = $3)
        UNION ALL
-       SELECT 'sector'::text, id::text, sync_seq FROM sectors WHERE sync_seq > $1
+       SELECT 'sector'::text, id::text, sync_seq FROM sectors
+        WHERE sync_seq > $1 AND (created_by_user_id = $3 OR updated_by_user_id = $3)
        UNION ALL
-       SELECT 'requesting_entity'::text, id::text, sync_seq FROM requesting_entities WHERE sync_seq > $1
+       SELECT 'requesting_entity'::text, id::text, sync_seq FROM requesting_entities
+        WHERE sync_seq > $1 AND (created_by_user_id = $3 OR updated_by_user_id = $3)
        UNION ALL
-       SELECT 'unit'::text, id::text, sync_seq FROM units WHERE sync_seq > $1
+       SELECT 'unit'::text, id::text, sync_seq FROM units
+        WHERE sync_seq > $1 AND (created_by_user_id = $3 OR updated_by_user_id = $3)
        UNION ALL
-       SELECT 'disbursement_permit'::text, id::text, sync_seq FROM disbursement_permits WHERE sync_seq > $1
+       SELECT 'disbursement_permit'::text, id::text, sync_seq FROM disbursement_permits
+        WHERE sync_seq > $1 AND (created_by_user_id = $3 OR updated_by_user_id = $3)
      ) changes
      ORDER BY sync_seq ASC
      LIMIT $2`,
-    [cursor, lim],
+    [cursor, lim, scope.userId],
   );
 
   const rows = feed.rows;

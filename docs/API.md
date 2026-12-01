@@ -11,6 +11,8 @@
 - Auth: HTTP-only cookie `ds_session` (default) and/or `Authorization: Bearer <token>`.
 - Protected routes require valid, unexpired, unrevoked session and active user.
 - Sync endpoints additionally require an authenticated device owned by the current user.
+- Cookie-authenticated `POST/PUT/PATCH/DELETE` requests must be same-origin or from an allow-listed first-party origin (`CORS_ORIGIN` / optional `CSRF_ALLOWED_ORIGINS`); cross-site requests are rejected with `CSRF_FORBIDDEN`. Bearer-authenticated native clients are not subject to cookie CSRF checks.
+- Permits, audit, Excel history/export and reports are scoped to the authenticated user's own records.
 - Excel import uploads are multipart/form-data with field name `file`, max 5MB, `.xlsx` only.
 
 ## Endpoints
@@ -217,7 +219,7 @@ Success 200:
   ]
 }
 ```
-Conflict behavior: stale `baseVersion` returns `status:"conflict"`, `code:"VERSION_CONFLICT"`, and current `serverPermit` snapshot. No silent overwrite.
+Conflict behavior: stale `baseVersion` returns `status:"conflict"`, `code:"VERSION_CONFLICT"`, and current `serverPermit` snapshot. No silent overwrite. A create with an existing entity ID under a different idempotency key returns `status:"conflict"`, `code:"ENTITY_EXISTS"`, and never overwrites the existing record. Update/delete are owner-scoped; another user's permit returns `NOT_FOUND`. Concurrent duplicate pushes return the single stored idempotency result.
 
 ### GET /api/sync/pull
 Returns changed reference data and permits since cursor. Intended for bounded polling/retry by desktop client.
@@ -225,7 +227,7 @@ Returns changed reference data and permits since cursor. Intended for bounded po
 Query:
 - `cursor` integer >= 0, default 0
 - `limit` integer 1..200, default 100
-- `deviceId` optional UUID; if provided, must be registered/active for current user.
+- `deviceId` required UUID; must be registered, active and owned by the current user.
 
 Success 200:
 ```json

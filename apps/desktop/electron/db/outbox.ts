@@ -107,10 +107,6 @@ export function listOutboxOperations(db: SqliteDb, userId: string, limit = 100):
   ).all(userId, limit) as OutboxOperation[];
 }
 
-export function resetProcessingToPending(db: SqliteDb, userId?: string): void {
-  if (userId) {
-    db.prepare(`UPDATE outbox_operations SET status='pending' WHERE user_id=? AND status='processing'`).run(userId);
-  } else {
-    db.prepare(`UPDATE outbox_operations SET status='pending' WHERE status='processing'`).run();
-  }
+export function resetProcessingToPending(db: SqliteDb, userId: string): void {
+  db.prepare(`UPDATE outbox_operations SET status='pending' WHERE user_id=? AND status='processing'`).run(userId);
 }

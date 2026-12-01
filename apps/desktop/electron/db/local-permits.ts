@@ -96,16 +96,29 @@ function getPermitItems(db: SqliteDb, permitId: string) {
   return db.prepare("SELECT * FROM local_permit_items WHERE permit_id = ? ORDER BY line_number ASC").all(permitId) as any[];
 }
 
+function findProcessingOp(db: SqliteDb, entityId: string, userId: string) {
+  return db.prepare(
+    `SELECT id, operation_type, status FROM outbox_operations
+     WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND status='processing'
+     ORDER BY local_seq DESC LIMIT 1`,
+  ).get(entityId, userId) as any | undefined;
+}
+
+function assertNoInFlightOp(db: SqliteDb, entityId: string, userId: string) {
+  const inFlight = findProcessingOp(db, entityId, userId);
+  if (inFlight) throw new Error("OP_IN_FLIGHT");
+}
+
 function findPendingCreateOp(db: SqliteDb, entityId: string, userId: string) {
   return db.prepare(
-    `SELECT * FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND operation_type='create' AND status IN ('pending','failed','processing')
+    `SELECT * FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND operation_type='create' AND status IN ('pending','failed')
      ORDER BY local_seq DESC LIMIT 1`,
   ).get(entityId, userId) as any | undefined;
 }
 
 function findPendingUpdateOp(db: SqliteDb, entityId: string, userId: string) {
   return db.prepare(
-    `SELECT * FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND operation_type='update' AND status IN ('pending','failed','processing')
+    `SELECT * FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND operation_type='update' AND status IN ('pending','failed')
      ORDER BY local_seq DESC LIMIT 1`,
   ).get(entityId, userId) as any | undefined;
 }
@@ -162,6 +175,8 @@ export function updateLocalPermit(db: SqliteDb, args: {
     if (!existing || existing.deleted_at) throw new Error("NOT_FOUND");
     // Don't allow editing if there's an open conflict - must resolve first
     if (existing.sync_state === "conflict") throw new Error("CONFLICT_OPEN");
+    // Never mutate an outbox operation while the sync engine is pushing it.
+    assertNoInFlightOp(db, args.id, args.userId);
 
     const now = nowIso();
     const items = normalizeItems(args.input.items);
@@ -221,21 +236,23 @@ export function deleteLocalPermit(db: SqliteDb, args: {
     const existing = getPermitRow(db, args.id);
     if (!existing || existing.deleted_at) throw new Error("NOT_FOUND");
     if (existing.sync_state === "conflict") throw new Error("CONFLICT_OPEN");
+    // Never mutate/remove an outbox operation while the sync engine is pushing it.
+    assertNoInFlightOp(db, args.id, args.userId);
 
     const now = nowIso();
     const pendingCreate = findPendingCreateOp(db, args.id, args.userId);
     if (pendingCreate) {
       // Never synced to server - remove pending create, mark locally deleted as synced tombstone to keep it simple
       db.prepare(`DELETE FROM outbox_operations WHERE id=?`).run(pendingCreate.id);
-      // Also remove any pending updates for same entity
-      db.prepare(`DELETE FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND status IN ('pending','failed','processing')`).run(args.id, args.userId);
+      // Also remove any pending updates for same entity (processing is blocked above)
+      db.prepare(`DELETE FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND status IN ('pending','failed')`).run(args.id, args.userId);
       db.prepare(`UPDATE local_permits SET deleted_at=?, deleted_by_user_id=?, updated_by_user_id=?, updated_by_device_id=?, sync_state='synced', last_sync_error=NULL, updated_at=? WHERE id=?`)
         .run(now, args.userId, args.userId, args.deviceDbId ?? null, now, args.id);
       return;
     }
 
     // Has been synced (or has pending update) - enqueue delete, coalescing any pending update
-    db.prepare(`DELETE FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND operation_type='update' AND status IN ('pending','failed','processing')`).run(args.id, args.userId);
+    db.prepare(`DELETE FROM outbox_operations WHERE entity_type='disbursement_permit' AND entity_id=? AND user_id=? AND operation_type='update' AND status IN ('pending','failed')`).run(args.id, args.userId);
     db.prepare(`UPDATE local_permits SET deleted_at=?, deleted_by_user_id=?, updated_by_user_id=?, updated_by_device_id=?, sync_state='pending_delete', last_sync_error=NULL, updated_at=? WHERE id=?`)
       .run(now, args.userId, args.userId, args.deviceDbId ?? null, now, args.id);
 
@@ -267,6 +284,10 @@ export function listLocalPermits(db: SqliteDb, userId: string, filters: any = {}
   if (filters.syncState) { where.push("p.sync_state = ?"); params.push(filters.syncState); }
 
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const rawLimit = Number(filters.limit);
+  const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? Math.trunc(rawLimit) : 100, 1), 500);
+  const rawOffset = Number(filters.offset);
+  const offset = Math.max(Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0, 0);
   const rows = db.prepare(
     `SELECT p.*,
             pr.name AS project_name,
@@ -280,7 +301,7 @@ export function listLocalPermits(db: SqliteDb, userId: string, filters: any = {}
      ${whereSql}
      ORDER BY p.updated_at DESC
      LIMIT ? OFFSET ?`,
-  ).all(...params, Math.min(Number(filters.limit) || 100, 500), Number(filters.offset) || 0) as any[];
+  ).all(...params, limit, offset) as any[];
 
   const total = (db.prepare(
     `SELECT COUNT(*) as c FROM local_permits p ${whereSql}`,

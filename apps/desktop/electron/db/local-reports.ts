@@ -4,9 +4,9 @@ export interface ReportFilters {
   dateFrom?: string; dateTo?: string; projectId?: string; sectorId?: string; requestingEntityId?: string; creatorId?: string;
 }
 
-function buildWhere(filters: ReportFilters) {
-  const where: string[] = ["p.deleted_at IS NULL"];
-  const params: any[] = [];
+function buildWhere(userId: string, filters: ReportFilters) {
+  const where: string[] = ["p.deleted_at IS NULL", "p.created_by_user_id = ?"];
+  const params: any[] = [userId];
   if (filters.dateFrom) { where.push("p.permit_date >= ?"); params.push(filters.dateFrom); }
   if (filters.dateTo) { where.push("p.permit_date <= ?"); params.push(filters.dateTo); }
   if (filters.projectId) { where.push("p.project_id = ?"); params.push(filters.projectId); }
@@ -16,8 +16,8 @@ function buildWhere(filters: ReportFilters) {
   return { whereSql: `WHERE ${where.join(" AND ")}`, params };
 }
 
-export function getLocalPermitReports(db: SqliteDb, filters: ReportFilters) {
-  const { whereSql, params } = buildWhere(filters);
+export function getLocalPermitReports(db: SqliteDb, userId: string, filters: ReportFilters) {
+  const { whereSql, params } = buildWhere(userId, filters);
   const totalPermits = (db.prepare(`SELECT COUNT(*) as c FROM local_permits p ${whereSql}`).get(...params) as any).c as number;
   const byProject = db.prepare(`SELECT pr.id, pr.name, COUNT(*) as permit_count FROM local_permits p JOIN cached_projects pr ON pr.id=p.project_id ${whereSql} GROUP BY pr.id, pr.name ORDER BY permit_count DESC, pr.name ASC`).all(...params);
   const bySector = db.prepare(`SELECT COALESCE(s.id,'none') as id, COALESCE(s.name,'بدون قطاع') as name, COUNT(*) as permit_count FROM local_permits p LEFT JOIN cached_sectors s ON s.id=p.sector_id ${whereSql} GROUP BY s.id, s.name ORDER BY permit_count DESC, name ASC`).all(...params);

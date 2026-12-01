@@ -160,13 +160,13 @@ describe("Phase 4 - sync API", () => {
     expect(res.body.results[0].status).toBe("succeeded");
     expect(res.body.results[1].status).toBe("failed");
 
-    const pull1 = await api().get("/api/sync/pull?cursor=0&limit=100").set("Cookie", cookie);
+    const pull1 = await api().get(`/api/sync/pull?cursor=0&limit=100&deviceId=${deviceUuid}`).set("Cookie", cookie);
     expect(pull1.status).toBe(200);
     expect(pull1.body.data.nextCursor).toBeGreaterThan(0);
     expect(pull1.body.data.permits.length).toBeGreaterThan(0);
 
     // advance cursor - should not return same already-seen permit changes unless new ones exist
-    const pull2 = await api().get(`/api/sync/pull?cursor=${pull1.body.data.nextCursor}&limit=100`).set("Cookie", cookie);
+    const pull2 = await api().get(`/api/sync/pull?cursor=${pull1.body.data.nextCursor}&limit=100&deviceId=${deviceUuid}`).set("Cookie", cookie);
     expect(pull2.status).toBe(200);
     const ids2 = pull2.body.data.permits.map((p: any) => p.id);
     expect(ids2).not.toContain(good.entityId);

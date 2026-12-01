@@ -4,6 +4,7 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { getCorsOrigins, getEnv } from "./config/env";
 import { attachAuthContext } from "./middleware/auth";
+import { csrfProtection } from "./middleware/csrf";
 import { healthRouter } from "./routes/health.routes";
 import { authRouter } from "./routes/auth.routes";
 import { deviceRouter } from "./routes/device.routes";
@@ -30,6 +31,7 @@ app.use(
 app.use(express.json({ limit: "1mb" }));
 app.use(cookieParser());
 app.use(attachAuthContext);
+app.use(csrfProtection);
 
 app.use(healthRouter);
 app.use(authRouter);

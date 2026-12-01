@@ -92,6 +92,57 @@ function validatePermitInput(input: any) {
   };
 }
 
+function getAllowedAppOrigins(): Set<string> {
+  const origins = new Set<string>();
+  const raw = process.env.DESKTOP_WEB_URL ?? "http://localhost:3000";
+  try { origins.add(new URL(raw).origin); } catch {}
+  // Allow localhost dev origins explicitly.
+  origins.add("http://localhost:3000");
+  origins.add("http://localhost:5173");
+  origins.add("http://127.0.0.1:3000");
+  origins.add("http://127.0.0.1:5173");
+  try {
+    const configured = new URL(raw);
+    if (configured.hostname === "localhost" || configured.hostname === "127.0.0.1") {
+      origins.add(`${configured.protocol}//${configured.hostname}:${configured.port || (configured.protocol === "https:" ? "443" : "80")}`);
+    }
+  } catch {}
+  return origins;
+}
+
+function isAllowedAppNavigation(targetUrl: string): boolean {
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    const allowed = getAllowedAppOrigins();
+    if (allowed.has(parsed.origin)) return true;
+    // Allow localhost/127.0.0.1 dev on any port to support local dev workflows.
+    if ((parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function hardenWindow(win: BrowserWindow) {
+  win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-navigate", (event, url) => {
+    if (!isAllowedAppNavigation(url)) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.on("will-redirect", (event, url) => {
+    if (!isAllowedAppNavigation(url)) {
+      event.preventDefault();
+    }
+  });
+  win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => {
+    callback(false);
+  });
+}
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400,
@@ -104,6 +155,7 @@ function createWindow() {
     },
   });
   mainWindow = win;
+  hardenWindow(win);
 
   const devUrl = process.env.DESKTOP_WEB_URL ?? "http://localhost:3000";
   win.loadURL(devUrl).catch((err) => {
@@ -157,11 +209,20 @@ function setupIpc() {
 
   ipcMain.handle("desktop:auth:clearSession", async () => {
     clearToken();
-    // keep outbox and local data; clear active session pointers only
-    setMeta(getDb(), "current_session_cleared_at", new Date().toISOString());
-    // do not clear current_user_id? keep it for local scoped access? Better clear active auth but keep user scope for pending ops visibility
-    // "Pending local operations must not disappear when the session expires."
-    setMeta(getDb(), "auth_cleared", "1");
+    // Keep outbox and local data, but clear all local session scope to prevent cross-account leakage.
+    const d = getDb();
+    for (const key of [
+      "current_user_id",
+      "current_user_json",
+      "device_db_id",
+      "auth_cleared",
+      "current_session_cleared_at",
+      "last_account_switch_at",
+      "previous_user_id",
+    ]) {
+      d.prepare("DELETE FROM local_meta WHERE key = ?").run(key);
+    }
+    setMeta(d, "current_session_cleared_at", new Date().toISOString());
     return { ok: true };
   });
 
@@ -317,16 +378,22 @@ function setupIpc() {
   });
 
   ipcMain.handle("desktop:excel:history", async () => {
-    return { ...listLocalImportHistory(getDb(), 20), local: true };
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    return { ...listLocalImportHistory(getDb(), userId, 20), local: true };
   });
 
   ipcMain.handle("desktop:excel:export", async (_e, filters: any) => {
-    const buf = await buildLocalExport(getDb(), filters && typeof filters === "object" ? filters : {});
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const buf = await buildLocalExport(getDb(), userId, filters && typeof filters === "object" ? filters : {});
     return { base64: buf.toString("base64"), fileName: "تصدير_أذونات_الصرف_محلي.xlsx" };
   });
 
   ipcMain.handle("desktop:reports:permits", async (_e, filters: any) => {
-    const report = getLocalPermitReports(getDb(), filters && typeof filters === "object" ? filters : {});
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const report = getLocalPermitReports(getDb(), userId, filters && typeof filters === "object" ? filters : {});
     return { data: report };
   });
 }
@@ -361,7 +428,18 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => {
-  syncEngine?.stop();
-  try { db?.close(); } catch {}
+let quitting = false;
+app.on("before-quit", (event) => {
+  if (quitting) return;
+  event.preventDefault();
+  quitting = true;
+  void (async () => {
+    try {
+      await syncEngine?.stop();
+    } finally {
+      try { db?.close(); } catch {}
+      db = null;
+      app.exit(0);
+    }
+  })();
 });

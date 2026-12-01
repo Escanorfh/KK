@@ -9,8 +9,13 @@ function asNum(v: any): number | null {
 }
 
 export function applyPulledReferenceData(db: SqliteDb, referenceData: Record<string, any[]>) {
-  const tx = db.transaction(() => {
-    const upsert = (table: string, row: any) => {
+  const upsert = (table: string, row: any) => {
+    if (!row || typeof row !== "object") return;
+    const id = typeof row.id === "string" ? row.id : null;
+    const name = typeof row.name === "string" ? row.name : null;
+    if (!id || !name) return;
+    const syncSeq = asNum(row.sync_seq) ?? 0;
+    try {
       db.prepare(
         `INSERT INTO ${table} (id, name, is_active, deleted_at, sync_seq, updated_at)
          VALUES (?, ?, ?, ?, ?, datetime('now'))
@@ -19,10 +24,15 @@ export function applyPulledReferenceData(db: SqliteDb, referenceData: Record<str
            is_active=excluded.is_active,
            deleted_at=excluded.deleted_at,
            sync_seq=excluded.sync_seq,
-           updated_at=datetime('now')`,
-      ).run(row.id, row.name, row.is_active ? 1 : 0, row.deleted_at ?? null, asNum(row.sync_seq) ?? 0);
-    };
+           updated_at=datetime('now')
+         WHERE excluded.sync_seq > ${table}.sync_seq`,
+      ).run(id, name, row.is_active ? 1 : 0, row.deleted_at ?? null, syncSeq);
+    } catch {
+      // Skip malformed row; do not abort whole pull.
+    }
+  };
 
+  const tx = db.transaction(() => {
     for (const r of referenceData.projects ?? []) upsert("cached_projects", r);
     for (const r of referenceData.sectors ?? []) upsert("cached_sectors", r);
     for (const r of referenceData.requesting_entities ?? []) upsert("cached_requesting_entities", r);
@@ -41,6 +51,8 @@ export function applyPulledPermits(db: SqliteDb, permits: any[], items: any[], c
 
   const tx = db.transaction(() => {
     for (const p of permits ?? []) {
+      try {
+      if (!p || typeof p !== "object" || typeof p.id !== "string") continue;
       const local = db.prepare("SELECT * FROM local_permits WHERE id = ?").get(p.id) as any | undefined;
       const serverVersion = asNum(p.version);
       const pItems = (itemsByPermit.get(p.id) ?? []).slice().sort((a, b) => (a.line_number ?? 0) - (b.line_number ?? 0));
@@ -133,6 +145,9 @@ export function applyPulledPermits(db: SqliteDb, permits: any[], items: any[], c
         }
       }
       // If server not advanced, keep local pending as-is.
+      } catch {
+        // Skip malformed permit row; do not abort whole pull.
+      }
     }
   });
   tx();

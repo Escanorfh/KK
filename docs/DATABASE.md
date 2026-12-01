@@ -1,13 +1,15 @@
-# Database (Phase 5)
+# Database (Phase 6 hardening notes)
 
 ## Status
-Phases 1-5 implemented locally. Migrations 001-004 verified against an isolated local PostgreSQL test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided). Desktop SQLite schema/migrations, including Phase 5 local Excel support, implemented and tested locally.
+Phases 1-5 implemented locally. Migrations 001-005 verified against an isolated local PostgreSQL test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided). Phase 6 connection bounds, rollback safety, migration locking and additive indexes are documented in [PHASE6.md](PHASE6.md). Desktop SQLite schema/migrations, including Phase 5 local Excel support, implemented and tested locally.
 
 ## Central Database
 - Engine: PostgreSQL
 - Planned host: Wasmer (central source of truth)
 - Driver: `pg` (node-postgres)
-- Connection config: `DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_REJECT_UNAUTHORIZED`, `DATABASE_POOL_MAX`
+- Connection config: `DATABASE_URL`, `DATABASE_SSL`, `DATABASE_SSL_REJECT_UNAUTHORIZED`, `DATABASE_POOL_MAX` (1-20, default 5)
+- Bounded lifecycle: 5s connection timeout, 30s idle timeout, 1800s max lifetime, 5s `statement_timeout`
+- Migrations are serialized with a PostgreSQL advisory lock; `withTransaction` preserves the original error if rollback fails
 
 ## Migrations
 - Location: `database/migrations/*.sql`
@@ -136,6 +138,15 @@ Phase 5 additions use existing local tables:
 - `local_meta` keys `import_duplicate:<operationId>` provide duplicate-commit protection for local imports.
 - Offline Excel commit writes local permits/items, history, and outbox create operations atomically; no new SQLite table was required.
 
+## Implemented Schema (005_hardening.sql)
+- Safe FK lifecycle: `import_operations.device_id` uses `ON DELETE SET NULL`.
+- Idempotent default requesting-entity guard without duplicate creation.
+- Partial/composite indexes for permit list ordering, audit entity+time, import history, and active reference names.
+- Bootstrap also ensures the default requesting entity exists after the first admin is created on a fresh database.
+
+See [PHASE6.md](PHASE6.md) for backup/restore strategy and verification status.
+
 ## Not Implemented Yet
 - Full packaging/rebuild validation for Electron native modules in target environment
 - Wasmer-hosted PostgreSQL connectivity verification
+- Executed backup/restore drill

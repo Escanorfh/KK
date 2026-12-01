@@ -35,7 +35,7 @@ Behavior:
 
 ## Sync Protocol (HTTP, Vercel-safe)
 - `POST /api/sync/push` - bounded batch upload. Auth required. Device ownership validated. Returns per-operation results. Per-op idempotent by `(user_id, device_id, idempotency_key)`.
-- `GET /api/sync/pull?cursor=0&limit=100&deviceId=...` - unified change feed ordered by global `sync_seq`. Returns permits, permit items, reference data, `nextCursor`, `hasMore`.
+- `GET /api/sync/pull?cursor=0&limit=100&deviceId=...` - unified change feed ordered by global `sync_seq`; `deviceId` is required and must be active/owned by the authenticated user. The feed is scoped to the authenticated user. Returns permits, permit items, reference data, `nextCursor`, `hasMore`.
 
 Cursor/checkpoint:
 - Server assigns monotonic `sync_seq` from `sync_change_seq` sequence on tracked tables; triggers bump on UPDATE.

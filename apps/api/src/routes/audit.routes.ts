@@ -18,7 +18,7 @@ auditRouter.get("/api/audit-logs", async (req, res, next) => {
     if (!q.success) {
       return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معلمات غير صالحة", details: q.error.flatten() } });
     }
-    const result = await listAuditLogs(q.data);
+    const result = await listAuditLogs({ ...q.data, userId: req.auth!.user.id });
     res.json({ data: result.rows, total: result.total, limit: q.data.limit ?? 50, offset: q.data.offset ?? 0 });
   } catch (err) { next(err); }
 });

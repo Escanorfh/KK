@@ -36,7 +36,8 @@ export const createPermitSchema = z.object({
   sectorId: z.string().uuid("القطاع غير صالح").nullable().optional(),
   requestingEntityId: z.string().uuid("جهة الطالب غير صالحة"),
   notes: z.string().trim().max(2000, "الملاحظات طويلة جدًا").nullable().optional(),
-  items: z.array(permitItemSchema).min(1, "يجب إضافة صنف واحد على الأقل"),
+  // Defensive transport cap only; the business rule remains "at least one item".
+  items: z.array(permitItemSchema).min(1, "يجب إضافة صنف واحد على الأقل").max(1000, "عدد الأصناف كبير جدًا"),
 });
 
 export const updatePermitSchema = createPermitSchema.extend({
@@ -66,6 +67,7 @@ export const syncPushSchema = z.object({
 });
 
 export const syncPullSchema = z.object({
+  deviceId: uuidSchema,
   cursor: z.coerce.number().int().min(0).default(0),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });

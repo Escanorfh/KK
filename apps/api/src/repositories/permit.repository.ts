@@ -160,7 +160,7 @@ export async function createPermit(input: CreatePermitInput): Promise<PermitDeta
     const permit = permitRes.rows[0];
     if (!permit) throw new Error("Failed to create permit");
     await insertItems(client, permit.id, input.items);
-    const detail = await getPermitDetailByIdWithClient(client, permit.id);
+    const detail = await getPermitDetailByIdWithClient(client, permit.id, input.userId);
     if (!detail) throw new Error("Failed to load created permit");
 
     await writeAuditLogWithClient(client, {
@@ -176,16 +176,22 @@ export async function createPermit(input: CreatePermitInput): Promise<PermitDeta
   });
 }
 
-export async function getPermitDetailById(id: string): Promise<PermitDetail | null> {
-  const res = await query<PermitListRow>(`${DETAIL_SELECT} WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
+export async function getPermitDetailById(id: string, userId: string): Promise<PermitDetail | null> {
+  const res = await query<PermitListRow>(
+    `${DETAIL_SELECT} WHERE p.id = $1 AND p.created_by_user_id = $2 AND p.deleted_at IS NULL`,
+    [id, userId],
+  );
   const row = res.rows[0];
   if (!row) return null;
   const items = await getPermitItems(null, id);
   return { ...row, items };
 }
 
-async function getPermitDetailByIdWithClient(client: PoolClient, id: string): Promise<PermitDetail | null> {
-  const res = await client.query<PermitListRow>(`${DETAIL_SELECT} WHERE p.id = $1 AND p.deleted_at IS NULL`, [id]);
+async function getPermitDetailByIdWithClient(client: PoolClient, id: string, userId: string): Promise<PermitDetail | null> {
+  const res = await client.query<PermitListRow>(
+    `${DETAIL_SELECT} WHERE p.id = $1 AND p.created_by_user_id = $2 AND p.deleted_at IS NULL`,
+    [id, userId],
+  );
   const row = res.rows[0];
   if (!row) return null;
   const items = await getPermitItems(client, id);
@@ -205,9 +211,10 @@ export interface PermitListFilters {
   offset?: number;
 }
 
-export async function listPermits(filters: PermitListFilters): Promise<{ rows: PermitListRow[]; total: number }> {
+export async function listPermits(filters: PermitListFilters, userId: string): Promise<{ rows: PermitListRow[]; total: number }> {
   const where: string[] = [];
-  const params: unknown[] = [];
+  const params: unknown[] = [userId];
+  where.push(`p.created_by_user_id = $1`);
   if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
   if (filters.permitNumber) { params.push(`%${filters.permitNumber}%`); where.push(`p.permit_number ILIKE $${params.length}`); }
   if (filters.q) {
@@ -248,17 +255,17 @@ export type UpdatePermitResult =
 export async function updatePermit(id: string, input: UpdatePermitInput): Promise<UpdatePermitResult> {
   return withTransaction(async (client) => {
     const currentRes = await client.query<PermitRow>(
-      `SELECT * FROM disbursement_permits WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`,
-      [id],
+      `SELECT * FROM disbursement_permits WHERE id = $1 AND created_by_user_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+      [id, input.userId],
     );
     const current = currentRes.rows[0];
     if (!current) return { ok: false, reason: "not_found" };
     if (current.version !== input.version) {
-      const currentDetail = await getPermitDetailByIdWithClient(client, id);
+      const currentDetail = await getPermitDetailByIdWithClient(client, id, input.userId);
       return { ok: false, reason: "conflict", current: currentDetail ?? undefined };
     }
 
-    const beforeDetail = await getPermitDetailByIdWithClient(client, id);
+    const beforeDetail = await getPermitDetailByIdWithClient(client, id, input.userId);
 
     const updatedRes = await client.query<PermitRow>(
       `UPDATE disbursement_permits SET
@@ -272,7 +279,7 @@ export async function updatePermit(id: string, input: UpdatePermitInput): Promis
          updated_by_device_id = $9,
          version = version + 1,
          updated_at = NOW()
-       WHERE id = $1 AND version = $10
+       WHERE id = $1 AND created_by_user_id = $8 AND version = $10
        RETURNING *`,
       [
         id,
@@ -289,13 +296,13 @@ export async function updatePermit(id: string, input: UpdatePermitInput): Promis
     );
     const updated = updatedRes.rows[0];
     if (!updated) {
-      const currentDetail = await getPermitDetailByIdWithClient(client, id);
+      const currentDetail = await getPermitDetailByIdWithClient(client, id, input.userId);
       return { ok: false, reason: "conflict", current: currentDetail ?? undefined };
     }
 
     await client.query(`DELETE FROM disbursement_items WHERE permit_id = $1`, [id]);
     await insertItems(client, id, input.items);
-    const detail = await getPermitDetailByIdWithClient(client, id);
+    const detail = await getPermitDetailByIdWithClient(client, id, input.userId);
     if (!detail) throw new Error("Failed to load updated permit");
 
     await writeAuditLogWithClient(client, {
@@ -316,17 +323,20 @@ export async function updatePermit(id: string, input: UpdatePermitInput): Promis
 
 export async function softDeletePermit(id: string, userId: string, deviceId?: string | null): Promise<PermitDetail | null> {
   return withTransaction(async (client) => {
-    const before = await getPermitDetailByIdWithClient(client, id);
+    const before = await getPermitDetailByIdWithClient(client, id, userId);
     if (!before) return null;
     const res = await client.query<PermitRow>(
       `UPDATE disbursement_permits
        SET deleted_at = NOW(), deleted_by_user_id = $2, updated_by_user_id = $2, updated_by_device_id = $3, updated_at = NOW(), version = version + 1
-       WHERE id = $1 AND deleted_at IS NULL
+       WHERE id = $1 AND created_by_user_id = $2 AND deleted_at IS NULL
        RETURNING *`,
       [id, userId, deviceId ?? null],
     );
     if (!res.rows[0]) return null;
-    const detailRes = await client.query<PermitListRow>(`${DETAIL_SELECT} WHERE p.id = $1`, [id]);
+    const detailRes = await client.query<PermitListRow>(
+      `${DETAIL_SELECT} WHERE p.id = $1 AND p.created_by_user_id = $2`,
+      [id, userId],
+    );
     const row = detailRes.rows[0];
     if (!row) return null;
     const items = await getPermitItems(client, id);

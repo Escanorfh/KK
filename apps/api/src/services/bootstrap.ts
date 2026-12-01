@@ -1,3 +1,4 @@
+import { query } from "@disbursement/database";
 import { hashPassword } from "./password";
 import { findUserByUsername, createUser, type PublicUser } from "../repositories/user.repository";
 import { writeAuditLog } from "../repositories/audit.repository";
@@ -24,6 +25,18 @@ export async function bootstrapAdmin(env: NodeJS.ProcessEnv = process.env): Prom
 
   const passwordHash = await hashPassword(password);
   const user = await createUser({ username, passwordHash, displayName, status: "active" });
+
+  // The historical migration seed depended on an existing admin user, which does not
+  // exist on a fresh database when migrations run. Ensure the intended default
+  // requesting entity exists after bootstrap without changing its name or template.
+  await query(
+    `INSERT INTO requesting_entities (name, is_active, is_default, created_by_user_id, updated_by_user_id)
+     SELECT 'ورشة الموقع', TRUE, TRUE, $1, $1
+     WHERE NOT EXISTS (
+       SELECT 1 FROM requesting_entities WHERE name = 'ورشة الموقع' AND deleted_at IS NULL
+     )`,
+    [user.id],
+  );
 
   await writeAuditLog({
     userId: user.id,
