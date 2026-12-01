@@ -37,6 +37,7 @@ yarn-error.log*
 *.db-wal
 *.db-shm
 apps/desktop/release/
+apps/desktop/dist-installer/
 
 # Vercel
 .vercel/

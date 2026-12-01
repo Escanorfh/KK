@@ -1,0 +1,25 @@
+# Provisional local Windows x64 installer configuration for verification only.
+# Not signed and not published.
+appId: com.disbursement.desktop
+productName: Disbursement Desktop
+electronVersion: 36.9.5
+directories:
+  output: dist-installer
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+asarUnpack:
+  - "**/*.node"
+npmRebuild: false
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
