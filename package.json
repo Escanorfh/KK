@@ -27,7 +27,9 @@
   },
   "overrides": {
     "@types/express": "^4.17.21",
-    "@types/express-serve-static-core": "^4.19.9"
+    "@types/express-serve-static-core": "^4.19.9",
+    "postcss": "8.5.34",
+    "uuid": "11.1.1"
   },
   "devDependencies": {
     "@types/express": "^4.17.21",

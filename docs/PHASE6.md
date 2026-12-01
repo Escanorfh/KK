@@ -38,7 +38,7 @@
 | Medium | Electron `safeStorage` fallback persisted a reversible base64 token. | Changed to fail closed instead of persisting a bearer-recoverable token. |
 | Low | Login response includes a raw token for Electron secure storage. | Retained intentionally for desktop bootstrap; web clients use the HTTP-only cookie. Documented exposure surface. |
 | Low | `/api/health/db` is unauthenticated. | Retained for deployment probes; it returns no secrets. Documented as an operational reconnaissance consideration. |
-| Low / supply chain | `npm audit` reports 5 runtime advisories and 10 total advisories. | Documented; safe-compatible fixes only. Major-version upgrades are not applied without explicit approval. |
+| Low / supply chain | `npm audit` reports 1 runtime advisory and 6 total advisories after safe overrides. | Documented; safe-compatible overrides applied. Major-version upgrades are not applied without explicit approval. |
 
 ### Verified controls
 
@@ -185,15 +185,15 @@ These are small local measurements only. They do not establish production-scale 
 
 ## Dependencies
 
-- `npm audit`: 10 total advisories (2 critical, 4 high, 4 moderate).
-- `npm audit --omit=dev`: 5 runtime advisories (0 critical, 2 high, 3 moderate).
+- `npm audit`: 6 total advisories (2 critical, 3 high, 1 moderate), reduced from 10.
+- `npm audit --omit=dev`: 1 runtime advisory (`zod`, high), reduced from 5.
+- Applied safe root overrides: `postcss` → `8.5.34` removes the vulnerable nested `next@15.5.29 → postcss@8.4.31` without upgrading Next; `uuid` → `11.1.1` is compatible with `exceljs@4.4.0`'s CommonJS `require('uuid')` usage and avoids npm's suggested downgrade to `exceljs@3.4.0`.
 - Critical: `vitest`/`tinypool` — development-only; fix requires Vitest 5 major upgrade.
-- High: `electron` and transitive `extract-zip` — fix requires Electron 45 major upgrade and rebuild verification.
+- High: `electron` and transitive `extract-zip` — fix requires Electron 45 major upgrade and rebuild verification. `extract-zip@2.0.1` is the latest release and has no fixed version, so it is deferred with the Windows installer/native-module step.
 - High: `zod` — fix requires Zod 4 major migration across validation/API/web.
-- High: `postcss` via Next — fix requires Next 16 major upgrade.
-- Moderate: `exceljs`/`uuid`, `next`, `@vitest/mocker`.
-- Applied safe hygiene: moved `@types/multer` to devDependencies, removed duplicate conflicting `@types/better-sqlite3`, and aligned `@types/express` to 4.x for Express 4 runtime.
-- No blanket force upgrades or major-version breaking changes were applied.
+- Moderate: `@vitest/mocker` — fix follows the Vitest 5 major upgrade.
+- Applied safe hygiene: moved `@types/multer` to devDependencies, removed duplicate conflicting `@types/better-sqlite3`, aligned `@types/express` to 4.x for Express 4 runtime, and added the two safe overrides above.
+- No blanket force upgrades or unapproved major-version breaking changes were applied.
 
 ---
 
@@ -210,9 +210,10 @@ Environment: Node `v22.19.0`, npm `10.9.3`, Electron `36.9.5`, `better-sqlite3@1
 | `npm test` | PASS | API: 10 files / 63 tests passed. Desktop: 4 files / 30 tests passed. |
 | API phase5 forced-rollback stderr (`Unhandled API error ... P0001`, `reject_fail_item()`) | EXPECTED | Intentional failure-injection test; the test passes. Not a test failure. |
 | `npx vitest run tests/phase6-performance.test.ts` (in `apps/api`) | PASS | 1 file / 2 tests passed; measurements below. |
-| `npm audit --json` | RECORDED | 10 total: 0 info, 0 low, 4 moderate, 4 high, 2 critical. No auto-fix applied. |
-| `npm audit --omit=dev --json` | RECORDED | 5 runtime: 0 critical, 2 high, 3 moderate. Major upgrades pending approval. |
-| `npm ls --depth=0 --offline` | PASS | No `invalid`, `missing`, `extraneous` or unmet dependencies. |
+| Override resolution | PASS | `uuid` 11.1.1, root `postcss` 8.5.34, no `next/node_modules/postcss`; optional platform entries preserved (116 platform packages including `fsevents` and win32 SWC). |
+| `npm audit --json` | RECORDED | 6 total: 0 info, 0 low, 1 moderate, 3 high, 2 critical. Reduced from 10 by safe `postcss`/`uuid` overrides; no auto-fix or major upgrade applied. |
+| `npm audit --omit=dev --json` | RECORDED | 1 runtime: 0 critical, 1 high (`zod`), 0 moderate. Reduced from 5; remaining major upgrades pending approval. |
+| `npm ls --depth=0 --offline` | PASS with known notes | No `invalid`, `missing` or unmet dependencies. Two pre-existing extraneous packages remain in `node_modules` (`@emnapi/runtime@1.11.3`, `@img/sharp-wasm32@0.35.6`); not introduced by this change and not tracked. |
 | Source + `apps/web/.next` secret scan | PASS | Only `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_APP_ENV` public vars in source; no `DATABASE_URL`, bootstrap password, cookie secret or connection string in built bundles. |
 
 Performance measurements (1,000 permits + 1,000 items, isolated local PostgreSQL, `node v22.19.0`; single local run, not production-scale):
@@ -239,6 +240,7 @@ Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/mig
 - [x] Offline/sync invariants covered by regression tests.
 - [x] Reproducible local performance harness added.
 - [x] Documentation updated.
+- [x] Safe-compatible dependency overrides applied and re-audited.
 - [ ] Wasmer connection/TLS/migration state verified from deployment environment.
 - [ ] Vercel project settings/function timeout/CORS/cookie behavior verified in a real deployment.
 - [ ] Windows x64 installer build, packaged native-module load and GUI runtime sequence verified.
@@ -253,6 +255,6 @@ Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/mig
 3. **Electron Windows** — no builder/NSIS/WiX toolchain present; installer build, packaged native-module load and GUI runtime sequence remain unverified. No signing or publishing performed.
 4. **Backup/restore** — documented only; no drill executed.
 5. **Rate limiting** — in-memory only; a shared store is required for multi-instance serverless throttling.
-6. **Dependencies** — runtime high/critical advisories require major upgrades (`electron`, `zod`, `next`, `vitest`) that are not applied without explicit approval.
+6. **Dependencies** — safe overrides reduced advisories from 10 total / 5 runtime to 6 total / 1 runtime (`zod` high). Remaining fixes require major upgrades (`zod` 4, `vitest` 5, `electron` 45) and explicit approval; `extract-zip` has no fixed release and is deferred with the Windows step.
 
 None of these skipped external checks are reported as PASS. Local, achievable hardening and its regression tests are complete.
