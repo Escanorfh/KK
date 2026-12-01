@@ -9,6 +9,7 @@ interface AuthCtx {
   user: User | null;
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -35,11 +36,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { refresh(); }, [refresh]);
 
   useEffect(() => {
-    if (!loading && !user && pathname !== "/login") {
+    if (loading) return;
+    if (!user && pathname !== "/login") {
       router.replace("/login");
+      return;
     }
-    if (!loading && user && pathname === "/login") {
-      router.replace("/dashboard");
+    if (user && pathname === "/login") {
+      router.replace(user.password_change_required ? "/change-password" : "/dashboard");
+      return;
+    }
+    if (user?.password_change_required && pathname !== "/change-password") {
+      router.replace("/change-password");
     }
   }, [loading, user, pathname, router]);
 
@@ -47,6 +54,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await apiFetch<AuthResponse>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    });
+    setUser(res.user);
+    router.push(res.user.password_change_required ? "/change-password" : "/dashboard");
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    const res = await apiFetch<{ ok: boolean; user: User }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ currentPassword, newPassword, confirmPassword: newPassword }),
     });
     setUser(res.user);
     router.push("/dashboard");
@@ -58,7 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.push("/login");
   };
 
-  return <Ctx.Provider value={{ user, loading, login, logout, refresh }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, loading, login, changePassword, logout, refresh }}>{children}</Ctx.Provider>;
 }
 
 export function useAuth() {

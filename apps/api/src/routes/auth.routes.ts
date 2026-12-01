@@ -2,10 +2,20 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { getCookieSecure, getEnv } from "../config/env";
-import { verifyPassword } from "../services/password";
+import { hashPassword, verifyPassword } from "../services/password";
 import { generateSessionToken, hashSessionToken } from "../services/session-token";
-import { findUserByUsername, toPublicUser, listUsers } from "../repositories/user.repository";
-import { createSession, revokeSessionByTokenHash } from "../repositories/session.repository";
+import {
+  findUserById,
+  findUserByUsername,
+  toPublicUser,
+  listUsers,
+  updateUserPassword,
+} from "../repositories/user.repository";
+import {
+  createSession,
+  revokeSessionByTokenHash,
+  revokeOtherSessions,
+} from "../repositories/session.repository";
 import { findDeviceByUuidForUser } from "../repositories/device.repository";
 import { writeAuditLog } from "../repositories/audit.repository";
 import { requireAuth } from "../middleware/auth";
@@ -16,6 +26,22 @@ const loginSchema = z.object({
   username: z.string().min(1, "اسم المستخدم مطلوب"),
   password: z.string().min(1, "كلمة المرور مطلوبة"),
 });
+
+const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1, "كلمة المرور الحالية مطلوبة"),
+    newPassword: z
+      .string()
+      .min(8, "كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف")
+      .max(128, "كلمة المرور الجديدة طويلة جدًا")
+      .regex(/[A-Za-z\u0600-\u06FF]/, "يجب أن تحتوي كلمة المرور الجديدة على حرف واحد على الأقل")
+      .regex(/[0-9]/, "يجب أن تحتوي كلمة المرور الجديدة على رقم واحد على الأقل"),
+    confirmPassword: z.string().optional(),
+  })
+  .refine((value) => value.confirmPassword === undefined || value.confirmPassword === value.newPassword, {
+    path: ["confirmPassword"],
+    message: "تأكيد كلمة المرور غير مطابق",
+  });
 
 const loginLimiter = rateLimit({
   windowMs: getEnv().LOGIN_RATE_LIMIT_WINDOW_MS,
@@ -133,6 +159,64 @@ authRouter.post("/api/auth/login", loginLimiter, async (req, res, next) => {
           }
         : null,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post("/api/auth/change-password", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "بيانات تغيير كلمة المرور غير صالحة",
+          details: parsed.error.flatten(),
+        },
+      });
+      return;
+    }
+
+    const auth = req.auth!;
+    const current = await findUserById(auth.user.id);
+    if (!current || current.status !== "active") {
+      res.status(401).json({ error: { code: "UNAUTHORIZED", message: "يجب تسجيل الدخول للوصول إلى هذا المورد" } });
+      return;
+    }
+
+    if (!(await verifyPassword(parsed.data.currentPassword, current.password_hash))) {
+      res.status(400).json({
+        error: { code: "INVALID_CURRENT_PASSWORD", message: "كلمة المرور الحالية غير صحيحة" },
+      });
+      return;
+    }
+
+    if (await verifyPassword(parsed.data.newPassword, current.password_hash)) {
+      res.status(400).json({
+        error: { code: "SAME_PASSWORD", message: "يجب اختيار كلمة مرور مختلفة عن الحالية" },
+      });
+      return;
+    }
+
+    const passwordHash = await hashPassword(parsed.data.newPassword);
+    const user = await updateUserPassword({ userId: auth.user.id, passwordHash });
+
+    const token = extractTokenFromRequest(req);
+    if (token) {
+      await revokeOtherSessions(auth.user.id, hashSessionToken(token)).catch(() => undefined);
+    }
+
+    await writeAuditLog({
+      userId: auth.user.id,
+      deviceId: auth.device?.id ?? null,
+      action: "auth.password_changed",
+      entityType: "user",
+      entityId: auth.user.id,
+      metadata: { forced: current.password_change_required },
+    }).catch(() => undefined);
+
+    res.status(200).json({ ok: true, user });
   } catch (err) {
     next(err);
   }

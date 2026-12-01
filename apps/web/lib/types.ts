@@ -1,4 +1,10 @@
-export interface User { id: string; username: string; display_name: string; status: string; }
+export interface User {
+  id: string;
+  username: string;
+  display_name: string;
+  status: string;
+  password_change_required?: boolean;
+}
 export interface SessionInfo { id: string; expiresAt: string; }
 export interface AuthResponse { user: User; session: SessionInfo; device: any | null; }
 

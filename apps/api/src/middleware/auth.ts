@@ -64,3 +64,24 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
   next();
 }
+
+// Minimal restriction for the temporary bootstrap password. Only the endpoints
+// needed to finish (or abandon) the first-login flow remain reachable.
+const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/me",
+  "/api/auth/change-password",
+  "/api/auth/logout",
+]);
+
+export function requirePasswordChanged(req: Request, res: Response, next: NextFunction): void {
+  if (!req.auth?.user.password_change_required) return next();
+  if (PASSWORD_CHANGE_ALLOWED_PATHS.has(req.path)) return next();
+
+  res.status(403).json({
+    error: {
+      code: "PASSWORD_CHANGE_REQUIRED",
+      message: "يجب تغيير كلمة المرور المؤقتة قبل المتابعة",
+    },
+  });
+}

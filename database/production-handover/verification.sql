@@ -18,11 +18,11 @@ expected_indexes(name) AS (
          ('idx_sync_idem_user_device'), ('idx_sync_idem_entity'),
          ('idx_import_operations_user_created'), ('idx_import_operations_status'),
          ('idx_permits_list_order'), ('idx_audit_logs_entity_created_at'),
-         ('idx_import_operations_created_at')
+         ('idx_import_operations_created_at'), ('idx_users_password_change_required')
 ),
 expected_migrations(filename) AS (
   VALUES ('001_init_auth.sql'), ('002_business_core.sql'), ('003_sync.sql'),
-         ('004_imports.sql'), ('005_hardening.sql')
+         ('004_imports.sql'), ('005_hardening.sql'), ('006_password_change_required.sql')
 ),
 checks(check_name, status, detail) AS (
   SELECT
@@ -35,19 +35,32 @@ checks(check_name, status, detail) AS (
     'required_indexes',
     CASE WHEN (SELECT count(*) FROM expected_indexes i WHERE EXISTS (
                  SELECT 1 FROM pg_indexes pg
-                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name)) = 16
+                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name)) = 17
          THEN 'PASS' ELSE 'FAIL' END,
     'present=' || (SELECT count(*) FROM expected_indexes i WHERE EXISTS (
                  SELECT 1 FROM pg_indexes pg
-                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name))::text || '/16'
+                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name))::text || '/17'
   UNION ALL
   SELECT
     'migration_state',
     CASE WHEN (SELECT count(*) FROM expected_migrations m WHERE EXISTS (
-                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename)) = 5
+                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename)) = 6
          THEN 'PASS' ELSE 'FAIL' END,
     'applied=' || (SELECT count(*) FROM expected_migrations m WHERE EXISTS (
-                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename))::text || '/5'
+                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename))::text || '/6'
+  UNION ALL
+  SELECT
+    'password_change_flag',
+    CASE WHEN EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'users'
+        AND column_name = 'password_change_required'
+        AND data_type = 'boolean'
+        AND is_nullable = 'NO'
+        AND column_default = 'false'
+    ) THEN 'PASS' ELSE 'FAIL' END,
+    'users.password_change_required: boolean NOT NULL DEFAULT FALSE'
   UNION ALL
   SELECT
     'foreign_keys',

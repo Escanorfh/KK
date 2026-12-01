@@ -57,8 +57,8 @@ Status values: **PASS** (verified with evidence), **PARTIAL** (implemented but e
 - Deliver `README.md`, `001_initial_schema.sql` (clearly marked as consolidated fresh-install reference), copies of migrations 001–005 (plus any additive Phase 7 migration), `bootstrap_reference_data.sql`, `verification.sql`, and backup/restore procedure.
 - Acceptance: SQL checked against local PostgreSQL 18; fresh-install script + incremental path both produce the same required objects; verification.sql returns zero failures on a seeded isolated database; no secrets or destructive statements.
 
-### Stage 3 — Secure FAROUK administrator bootstrap — target: PASS locally / PARTIAL for production
-- Additive migration adds `users.password_change_required` (default false), so existing accounts are unaffected.
+### Stage 3 — Secure FAROUK administrator bootstrap — PARTIAL locally verified / production BLOCKED
+- Additive migration `006_password_change_required.sql` adds `users.password_change_required` (default false), so existing accounts are unaffected.
 - Bootstrap remains env-driven and idempotent; supplied password is hashed with the existing bcrypt implementation, never logged or stored in plaintext.
 - Bootstrap-created accounts are flagged for password change at first login; existing accounts are never silently reset.
 - Add smallest safe first-login password-change flow (API + middleware + minimal web UI) with a new-password policy and audit event.

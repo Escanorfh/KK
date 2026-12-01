@@ -51,3 +51,15 @@ export async function revokeSessionByTokenHash(tokenHash: string): Promise<void>
     [tokenHash],
   );
 }
+
+/** Revoke every other active session for a user, keeping the current one alive. */
+export async function revokeOtherSessions(userId: string, currentTokenHash: string): Promise<number> {
+  const result = await query<{ id: string }>(
+    `UPDATE sessions
+     SET revoked_at = NOW()
+     WHERE user_id = $1 AND token_hash <> $2 AND revoked_at IS NULL
+     RETURNING id`,
+    [userId, currentTokenHash],
+  );
+  return result.rowCount ?? 0;
+}

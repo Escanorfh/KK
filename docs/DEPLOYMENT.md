@@ -62,15 +62,22 @@ If web and API are on different origins/projects, set:
 - `CORS_ORIGIN` to exact web origin
 - Ensure HTTPS
 
+## Initial administrator bootstrap
+- Supply `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` (temporary) and optional `ADMIN_BOOTSTRAP_DISPLAY_NAME` **only in the API deployment environment**. Never put the password in Git, SQL, logs or documentation.
+- After migrations, run `npm run db:bootstrap-admin -w @disbursement/api`. It hashes the password with bcrypt, is idempotent, and never resets or overwrites an existing account.
+- Bootstrap-created accounts have `users.password_change_required = TRUE`. Every business endpoint then returns `403 PASSWORD_CHANGE_REQUIRED` until `POST /api/auth/change-password` succeeds. `/api/auth/me`, `/api/auth/logout` and `/api/auth/change-password` remain reachable so the flow can finish.
+- The web app redirects a flagged account to `/change-password`. New passwords must be at least 8 characters and contain a letter and a digit; confirmation must match. A successful change clears the flag, revokes other active sessions for that account, and writes an audit event without any password value.
+- The temporary bootstrap credential is a one-time provisioning input, not a permanent default password. Remove or rotate it in the deployment environment after successful bootstrap.
+
 ## Desktop / Sync / Excel Deployment Notes
-- Run migrations `001_init_auth.sql`, `002_business_core.sql`, `003_sync.sql`, `004_imports.sql`, and `005_hardening.sql` before enabling desktop sync and Excel endpoints.
+- Run migrations `001_init_auth.sql`, `002_business_core.sql`, `003_sync.sql`, `004_imports.sql`, `005_hardening.sql`, and `006_password_change_required.sql` before enabling desktop sync and Excel endpoints.
 - Electron desktop uses `DESKTOP_WEB_URL` (dev) / packaged app URL and `NEXT_PUBLIC_API_URL`/`DESKTOP_API_URL` for API base. No secrets should be placed in web public env vars.
 - `better-sqlite3` is a native module; target build/packaging environment must rebuild it for Electron as needed. ExcelJS is pure JS and needs no native rebuild.
 - Desktop login requires connectivity to obtain session token; after session is cached, local create/edit/delete and Excel import/export work offline and sync later.
 - Offline reference-data administration is not available; imported references must already exist in the local cache.
 
 ## Deployment Checklist (when ready)
-- [x] Isolated PostgreSQL migrations 001-005 verified
+- [x] Isolated PostgreSQL migrations 001-006 verified
 - [x] Read-only connection verifier implemented and dry-run locally
 - [ ] Wasmer connection verified from deployment environment with the read-only verifier
 - [ ] Env vars configured in Vercel

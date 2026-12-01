@@ -24,7 +24,15 @@ export async function bootstrapAdmin(env: NodeJS.ProcessEnv = process.env): Prom
   }
 
   const passwordHash = await hashPassword(password);
-  const user = await createUser({ username, passwordHash, displayName, status: "active" });
+  // Bootstrap credentials are temporary by design. The account can only be used
+  // after the owner sets a new password through /api/auth/change-password.
+  const user = await createUser({
+    username,
+    passwordHash,
+    displayName,
+    status: "active",
+    passwordChangeRequired: true,
+  });
 
   // The historical migration seed depended on an existing admin user, which does not
   // exist on a fresh database when migrations run. Ensure the intended default

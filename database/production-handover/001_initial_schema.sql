@@ -373,11 +373,22 @@ CREATE INDEX IF NOT EXISTS idx_requesting_entities_active_default_name
   ON requesting_entities (is_default DESC, name)
   WHERE is_active = TRUE AND deleted_at IS NULL;
 
+-- ===== 006_password_change_required.sql =====
+-- Phase 7: additive first-login password-change flag.
+-- Existing accounts are unaffected (DEFAULT FALSE). Only accounts created by the
+-- env-driven bootstrap with a temporary password are flagged TRUE.
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS password_change_required BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_users_password_change_required
+  ON users (password_change_required) WHERE password_change_required = TRUE;
+
 -- ===== Record incremental migration filenames so the runner will skip them =====
 INSERT INTO schema_migrations (filename) VALUES
   ('001_init_auth.sql'),
   ('002_business_core.sql'),
   ('003_sync.sql'),
   ('004_imports.sql'),
-  ('005_hardening.sql')
+  ('005_hardening.sql'),
+  ('006_password_change_required.sql')
 ON CONFLICT (filename) DO NOTHING;
