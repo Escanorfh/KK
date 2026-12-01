@@ -5,6 +5,8 @@ import { openDatabase, getMeta, setMeta, getSyncMeta, type SqliteDb } from "./db
 import { createLocalPermit, updateLocalPermit, deleteLocalPermit, listLocalPermits, getLocalPermit } from "./db/local-permits";
 import { listOutboxOperations, getOutboxCounts } from "./db/outbox";
 import { listConflicts, resolveConflictKeepServer, resolveConflictApplyLocal } from "./db/sync-apply";
+import { buildLocalPreview, commitLocalImport, generateTemplateWorkbook, buildLocalExport, listLocalImportHistory } from "./db/local-excel";
+import { getLocalPermitReports } from "./db/local-reports";
 import { SyncEngine, type SyncAuth } from "./sync/engine";
 import { saveToken, loadToken, clearToken } from "./secure-store";
 
@@ -56,6 +58,10 @@ function ensureUserScope(userId: unknown): string {
 function validateId(id: unknown): string {
   if (typeof id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(id)) throw new Error("INVALID_ID");
   return id;
+}
+
+function hasXlsxSignature(buffer: Buffer): boolean {
+  return buffer.length > 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 0x03 || buffer[2] === 0x05) && (buffer[3] === 0x04 || buffer[3] === 0x06);
 }
 
 function validatePermitInput(input: any) {
@@ -269,6 +275,59 @@ function setupIpc() {
     resolveConflictApplyLocal(getDb(), { conflictId: validateId(conflictId), userId, deviceUuid, deviceDbId });
     void syncEngine?.syncNow("conflict-resolved");
     return { ok: true };
+  });
+
+  ipcMain.handle("desktop:excel:template", async () => {
+    const buf = await generateTemplateWorkbook();
+    return { base64: buf.toString("base64"), fileName: "قالب_استيراد_أذونات_الصرف_v1.xlsx" };
+  });
+
+  ipcMain.handle("desktop:excel:preview", async (_e, payload: any) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const fileName = String(payload?.fileName ?? "import.xlsx");
+    const operationId = typeof payload?.operationId === "string" && payload.operationId ? payload.operationId : crypto.randomUUID();
+    const b64 = String(payload?.fileBase64 ?? "");
+    if (!b64) throw new Error("FILE_REQUIRED");
+    const buffer = Buffer.from(b64, "base64");
+    if (buffer.length > 5 * 1024 * 1024) throw new Error("FILE_TOO_LARGE");
+    if (!hasXlsxSignature(buffer)) throw new Error("INVALID_EXCEL");
+    const preview = await buildLocalPreview(getDb(), buffer, fileName, operationId);
+    return { data: preview };
+  });
+
+  ipcMain.handle("desktop:excel:commit", async (_e, payload: any) => {
+    const userId = getCurrentUserId();
+    if (!userId) throw new Error("NO_SESSION");
+    const fileName = String(payload?.fileName ?? "import.xlsx");
+    const operationId = String(payload?.operationId ?? "");
+    const mode = String(payload?.mode ?? "");
+    const b64 = String(payload?.fileBase64 ?? "");
+    if (!/^[0-9a-fA-F-]{36}$/.test(operationId)) throw new Error("INVALID_ID");
+    if (mode !== "cancel" && mode !== "import_valid") throw new Error("INVALID_INPUT");
+    if (!b64) throw new Error("FILE_REQUIRED");
+    const buffer = Buffer.from(b64, "base64");
+    if (buffer.length > 5 * 1024 * 1024) throw new Error("FILE_TOO_LARGE");
+    if (!hasXlsxSignature(buffer)) throw new Error("INVALID_EXCEL");
+    const deviceUuid = getDeviceUuid();
+    const deviceDbId = getMeta(getDb(), "device_db_id");
+    const result = await commitLocalImport(getDb(), buffer, fileName, operationId, mode as any, userId, deviceUuid, deviceDbId);
+    if (result.status === "committed") void syncEngine?.syncNow("local-import");
+    return { data: result };
+  });
+
+  ipcMain.handle("desktop:excel:history", async () => {
+    return { ...listLocalImportHistory(getDb(), 20), local: true };
+  });
+
+  ipcMain.handle("desktop:excel:export", async (_e, filters: any) => {
+    const buf = await buildLocalExport(getDb(), filters && typeof filters === "object" ? filters : {});
+    return { base64: buf.toString("base64"), fileName: "تصدير_أذونات_الصرف_محلي.xlsx" };
+  });
+
+  ipcMain.handle("desktop:reports:permits", async (_e, filters: any) => {
+    const report = getLocalPermitReports(getDb(), filters && typeof filters === "object" ? filters : {});
+    return { data: report };
   });
 }
 

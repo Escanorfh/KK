@@ -16,7 +16,13 @@ type Channel =
   | "desktop:outbox:list"
   | "desktop:conflicts:list"
   | "desktop:conflicts:resolveKeepServer"
-  | "desktop:conflicts:resolveApplyLocal";
+  | "desktop:conflicts:resolveApplyLocal"
+  | "desktop:excel:template"
+  | "desktop:excel:preview"
+  | "desktop:excel:commit"
+  | "desktop:excel:history"
+  | "desktop:excel:export"
+  | "desktop:reports:permits";
 
 function invoke(channel: Channel, ...args: unknown[]) {
   return ipcRenderer.invoke(channel, ...args);
@@ -52,5 +58,15 @@ contextBridge.exposeInMainWorld("desktop", {
     list: () => invoke("desktop:conflicts:list"),
     resolveKeepServer: (conflictId: string) => invoke("desktop:conflicts:resolveKeepServer", conflictId),
     resolveApplyLocal: (conflictId: string) => invoke("desktop:conflicts:resolveApplyLocal", conflictId),
+  },
+  excel: {
+    template: () => invoke("desktop:excel:template"),
+    preview: (payload: unknown) => invoke("desktop:excel:preview", payload),
+    commit: (payload: unknown) => invoke("desktop:excel:commit", payload),
+    history: () => invoke("desktop:excel:history"),
+    export: (filters?: unknown) => invoke("desktop:excel:export", filters ?? {}),
+  },
+  reports: {
+    permits: (filters?: unknown) => invoke("desktop:reports:permits", filters ?? {}),
   },
 });

@@ -21,6 +21,7 @@ export async function resetDb(): Promise<void> {
     TRUNCATE TABLE
       sync_idempotency_records,
       sync_device_checkpoints,
+      import_operations,
       disbursement_items,
       disbursement_permits,
       units,

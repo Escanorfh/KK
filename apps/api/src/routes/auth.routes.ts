@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getCookieSecure, getEnv } from "../config/env";
 import { verifyPassword } from "../services/password";
 import { generateSessionToken, hashSessionToken } from "../services/session-token";
-import { findUserByUsername, toPublicUser } from "../repositories/user.repository";
+import { findUserByUsername, toPublicUser, listUsers } from "../repositories/user.repository";
 import { createSession, revokeSessionByTokenHash } from "../repositories/session.repository";
 import { findDeviceByUuidForUser } from "../repositories/device.repository";
 import { writeAuditLog } from "../repositories/audit.repository";
@@ -175,6 +175,13 @@ authRouter.get("/api/auth/me", requireAuth, async (req, res) => {
         }
       : null,
   });
+});
+
+authRouter.get("/api/users", requireAuth, async (_req, res, next) => {
+  try {
+    const users = await listUsers();
+    res.json({ data: users });
+  } catch (err) { next(err); }
 });
 
 function extractTokenFromRequest(req: import("express").Request): string | null {

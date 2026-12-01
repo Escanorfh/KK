@@ -11,6 +11,8 @@ const nav = [
   { href: "/permits/new", label: "إذن صرف جديد" },
   { href: "/permits", label: "عرض البيانات" },
   { href: "/reference-data", label: "البيانات المرجعية" },
+  { href: "/import", label: "مركز Excel" },
+  { href: "/reports", label: "التقارير" },
   { href: "/sync", label: "مركز المزامنة" },
   { href: "/audit", label: "سجل التدقيق" },
 ];

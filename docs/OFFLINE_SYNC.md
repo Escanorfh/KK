@@ -1,7 +1,7 @@
-# Offline Sync (Phase 4 - Implemented)
+# Offline Sync & Desktop Data (Phase 5 - Implemented)
 
 ## Status
-Implemented locally on `master` working tree for Phase 4. Verified by desktop SQLite tests and API sync integration tests against an isolated local PostgreSQL cluster. Wasmer connectivity remains unverified.
+Implemented locally for Phases 4 and 5. Verified by desktop SQLite tests and API sync integration tests against an isolated local PostgreSQL cluster. Phase 5 offline Excel/Outbox tests pass locally. Wasmer connectivity remains unverified.
 
 ## Architecture
 - **Central source of truth:** PostgreSQL.
@@ -12,7 +12,7 @@ Implemented locally on `master` working tree for Phase 4. Verified by desktop SQ
 
 ## Local SQLite Schema
 - `schema_migrations` - applied migrations.
-- `local_meta` - device UUID, current user/session pointers.
+- `local_meta` - device UUID, current user/session pointers, Phase 5 import history and duplicate keys.
 - `cached_users` - minimal user metadata (no passwords, no raw tokens).
 - `cached_sessions` - session metadata only; raw auth token stored in OS secure storage via Electron `safeStorage` encrypted file.
 - `device_metadata` - device identity/cache.
@@ -31,6 +31,7 @@ Behavior:
 - Pending ops survive restart; processing ops reset to pending on startup recovery.
 - Local create edited before sync coalesces into pending create payload. Delete of unsynced create removes pending create op and marks local tombstone synced.
 - Synced permit edits create/update outbox ops; repeated local edits coalesce pending update.
+- Phase 5 offline Excel imports create new local permits with pending `create` outbox operations in the same transaction as the import history entry.
 
 ## Sync Protocol (HTTP, Vercel-safe)
 - `POST /api/sync/push` - bounded batch upload. Auth required. Device ownership validated. Returns per-operation results. Per-op idempotent by `(user_id, device_id, idempotency_key)`.
@@ -55,8 +56,8 @@ Cursor/checkpoint:
 
 ## Reference Data Sync
 - Projects, sectors, requesting entities, units cached locally with `sync_seq`.
-- Offline permit entry uses cached reference data.
-- Reference data admin remains online-only in Phase 4.
+- Offline permit entry and offline Excel import validation use cached active reference data.
+- Reference data admin remains online-only in Phase 4 and Phase 5; no offline reference creation/deactivation.
 - Cached ref updates applied during pull; inactive/deleted refs remain identifiable (no silent replacement).
 
 ## Auth/Device/Account Switching
@@ -67,10 +68,25 @@ Cursor/checkpoint:
 ## Automatic Sync
 - Startup after app ready.
 - After login/session set.
-- After successful local write (debounced by calling syncNow).
+- After successful local write (including offline Excel import commit, debounced via `syncNow("local-import")`).
 - Periodic while active (60s interval).
 - Online event from renderer triggers sync.
 - Manual "Sync Now" in Sync Center. No overlapping runs; bounded batches; transient backoff in engine.
+
+## Offline Excel (Phase 5)
+Narrow IPC exposed only through preload:
+- `desktop:excel:template` - generate the same stable `v1` workbook.
+- `desktop:excel:preview` - parse/validate with cached reference data; read-only.
+- `desktop:excel:commit` - explicit `cancel` or `import_valid`; writes local permits/items/history/outbox atomically.
+- `desktop:excel:history` - local-only import summaries.
+- `desktop:excel:export` - export from SQLite with formula-safe text.
+- `desktop:reports:permits` - local report over SQLite; response has `isLocal: true`.
+
+UI behavior:
+- Desktop mode uses the REST API when online; when offline or the server is unreachable, Excel/report calls fall back to IPC/SQLite. Web mode always uses the REST API.
+- Locally imported permits are identifiable as local-only/pending-sync via the Sync Center and outbox state.
+- Local reports warn that data may be incomplete until synchronization completes.
+- No offline reference-data administration; unknown references make rows invalid.
 
 ## Known Limitations
 - Wasmer PostgreSQL connectivity not verified.

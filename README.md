@@ -4,26 +4,29 @@ Digital Disbursement & Gate Movement Management System.
 
 ## Current Status
 
-**Phase 3 (Core Business Modules) — implemented locally; pending external Wasmer deployment verification.**
+**Phase 5 (Excel Import/Export & Reporting) — implemented locally; pending external Wasmer deployment verification.**
 
 Implemented:
-- Phase 1 scaffold + Phase 2 auth/db foundation
-- Migration `002_business_core.sql`: projects, sectors, requesting_entities, units, disbursement_permits, disbursement_items
-- Reference data CRUD API/UI (projects/sectors/requesting entities/units) with soft delete/deactivate and audit
-- Permit create/list/detail/update/soft-delete APIs with atomic permit+items transactions
-- Optimistic concurrency (`version`) with 409 `VERSION_CONFLICT`
-- Audit logging for permit create/update/delete and reference data changes (before/after snapshots in metadata)
-- Arabic RTL web UI: Login, Dashboard, New Permit, Data View, Reference Data, Audit History
-- Permit form behaviors: 2 initial rows, add/remove rows, Tab from permit number to first item name, notes skipped in tab nav, Shift+Enter submit, duplicate submit guard, clear permit number on create success, date/sector persistence, default requesting entity `ورشة الموقع` when present
-- API tests (Vitest/Supertest) covering Phase 2 + Phase 3 acceptance scenarios
+- Phase 1 scaffold, Phase 2 auth/database foundation, Phase 3 business modules, Phase 4 offline sync
+- Migration `004_imports.sql`: durable import operation history with explicit operation IDs and duplicate protection
+- Arabic RTL Excel Center: template download, validate/parse/preview, separate valid/invalid rows, explicit confirmation, valid-only import or cancel, final summary, import history, filtered export
+- Commit safety: server reparses the uploaded file, commits permits/items/history/audit in one transaction, preserves authenticated user and device attribution, rejects duplicate committed operation IDs, creates new permits only (never overwrites)
+- Operational reports: totals and counts by project, sector, requesting entity, top item names, quantity by unit, daily and monthly counts; quantities are aggregated only within the same registered unit
+- Offline desktop Excel: local preview/commit/export/history backed by SQLite and the Outbox, with local-only/pending-sync states; no offline reference-data administration
+- Security: authenticated endpoints, 5MB upload limit, `.xlsx` extension + MIME + ZIP signature checks, malformed workbook rejection, no formula execution on import, formula-injection-safe export, bounded large exports
+- Tests: API (Vitest/Supertest against isolated PostgreSQL), desktop (Vitest against temporary SQLite), workspace typechecks, workspace builds
 
-Not implemented yet: SQLite offline storage, sync/outbox/conflict UI, Excel import/export, production deployment.
+Not verified/deployed yet:
+- Wasmer-hosted PostgreSQL connectivity (no credentials provided)
+- Vercel deployment of web/API
+- Electron Windows packaging and native-module runtime in target environment
+- RBAC / fine-grained permissions and public registration
 
 ## Prerequisites
 - Node.js >= 20 (tested with Node 22.x)
 - npm >= 10
 - Git
-- PostgreSQL for local integration tests/migrations (or provide `DATABASE_URL` to an isolated test DB)
+- PostgreSQL for local API integration tests/migrations (or provide `DATABASE_URL` to an isolated test DB)
 
 ## Setup
 ```bash
@@ -34,24 +37,27 @@ copy .env.example .env
 
 ## Key Commands
 ```bash
-# Build/typecheck
-npm run typecheck --workspaces --if-present
-npm run build --workspaces --if-present
+# Typecheck / build all workspaces
+npm run typecheck
+npm run build
 
-# Run API (dev)
+# Full test suite (API tests need an isolated PostgreSQL DATABASE_URL)
+npm test
+
+# Individual test suites
+npm test -w @disbursement/api
+npm test -w @disbursement/desktop
+
+# Run dev apps
 npm run dev:api
-
-# Run web (dev)
 npm run dev:web
+npm run dev:desktop
 
 # DB migrations (requires DATABASE_URL)
 npm run db:migrate -w @disbursement/api
 
 # Bootstrap initial admin (requires ADMIN_BOOTSTRAP_* env vars)
 npm run db:bootstrap-admin -w @disbursement/api
-
-# API tests (requires isolated PostgreSQL DATABASE_URL)
-npm test -w @disbursement/api
 ```
 
 ## Environment
@@ -61,6 +67,7 @@ See [.env.example](.env.example). Never commit real secrets. Never put DB/auth s
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - [DATABASE.md](docs/DATABASE.md)
 - [API.md](docs/API.md)
+- [EXCEL_IMPORT_EXPORT.md](docs/EXCEL_IMPORT_EXPORT.md)
 - [OFFLINE_SYNC.md](docs/OFFLINE_SYNC.md)
 - [DEPLOYMENT.md](docs/DEPLOYMENT.md)
 - [SECURITY.md](docs/SECURITY.md)

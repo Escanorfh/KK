@@ -1,7 +1,7 @@
-# Database (Phase 4)
+# Database (Phase 5)
 
 ## Status
-Phases 1-4 implemented locally. Migrations 001-003 verified against an isolated local PostgreSQL test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided). Desktop SQLite schema/migrations implemented and tested locally.
+Phases 1-5 implemented locally. Migrations 001-004 verified against an isolated local PostgreSQL test cluster. **Wasmer-hosted PostgreSQL connectivity not verified** (no credentials/config provided). Desktop SQLite schema/migrations, including Phase 5 local Excel support, implemented and tested locally.
 
 ## Central Database
 - Engine: PostgreSQL
@@ -14,6 +14,7 @@ Phases 1-4 implemented locally. Migrations 001-003 verified against an isolated 
 - Tracking table: `schema_migrations(filename TEXT UNIQUE, applied_at TIMESTAMPTZ)`
 - Runner: `packages/database/src/migrate.ts` (`runMigrations`, `getMigrationStatus`)
 - Execution: SQL files run in order inside a transaction; filename recorded in same transaction.
+- Migration files must be UTF-8 without a byte-order mark; a BOM before `--` comments causes PostgreSQL syntax errors.
 
 ### Commands
 ```bash
@@ -113,10 +114,27 @@ npm run db:migrate -w @disbursement/api
 - `sync_idempotency_records`: unique `(user_id, device_id, idempotency_key)`, stores operation/result/status for idempotent push.
 - `sync_device_checkpoints`: optional server-side checkpoint storage `(user_id, device_id, last_pull_seq)`.
 
-## SQLite Local Schema (Phase 4, Electron)
+## Implemented Schema (004_imports.sql)
+- `import_operations`: durable Excel import history and commit claim.
+  - `id` UUID PK; `operation_id` UUID NOT NULL **UNIQUE** (explicit client/supplied operation ID).
+  - `user_id` UUID NOT NULL FK -> users; `device_id` UUID NULL FK -> devices (audit attribution from authenticated session).
+  - `source` TEXT default `excel`; `file_name`, `file_hash` (SHA-256), `template_version` nullable.
+  - `status` CHECK (`started`, `validated`, `committed`, `cancelled`, `failed`).
+  - Counts: `total_rows`, `valid_rows`, `invalid_rows`, `accepted_rows`, `rejected_rows` (all INTEGER default 0).
+  - `summary` JSONB default `{}` (errors/warnings/created permit IDs), `error_message` TEXT NULL.
+  - `started_at`, `completed_at`, `created_at`, `updated_at` TIMESTAMPTZ.
+  - Indexes: `(user_id, created_at DESC)`, `status`, `file_hash`.
+- Commit claim uses `INSERT ... ON CONFLICT (operation_id) DO NOTHING`; a second commit for the same operation ID is rejected with `DUPLICATE_IMPORT`. The successful write updates history in the same transaction as permit/item inserts and audit logs.
+
+## SQLite Local Schema (Electron)
 Location: `app.getPath('userData')/data/disbursement.sqlite` (WAL, FK ON).
 Migrations tracked in `schema_migrations`.
 Tables: `local_meta`, `cached_users`, `cached_sessions` (metadata only), `device_metadata`, `cached_projects`, `cached_sectors`, `cached_requesting_entities`, `cached_units`, `local_permits`, `local_permit_items`, `outbox_operations`, `sync_metadata`, `local_conflicts`.
+
+Phase 5 additions use existing local tables:
+- `local_meta` keys `import_history:<operationId>` store local import summaries.
+- `local_meta` keys `import_duplicate:<operationId>` provide duplicate-commit protection for local imports.
+- Offline Excel commit writes local permits/items, history, and outbox create operations atomically; no new SQLite table was required.
 
 ## Not Implemented Yet
 - Full packaging/rebuild validation for Electron native modules in target environment

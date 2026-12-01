@@ -53,7 +53,8 @@ function normalizePermit(p: any) {
 
 async function desktopFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method || "GET").toUpperCase();
-  const body = init.body ? JSON.parse(String(init.body)) : undefined;
+  const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
+  const body = init.body && !isForm ? JSON.parse(String(init.body)) : undefined;
   const d = window.desktop;
 
   // Auth
@@ -101,7 +102,6 @@ async function desktopFetch<T>(path: string, init: RequestInit = {}): Promise<T>
     return { data: { ok: true } } as T;
   }
   if (permitMatch && permitMatch[2] && method === "GET") {
-    // audit - try server if online, else return empty
     try { return await serverFetch<T>(path, init); } catch { return { data: [] } as T; }
   }
 
@@ -118,7 +118,7 @@ async function desktopFetch<T>(path: string, init: RequestInit = {}): Promise<T>
   }
   if (refMatch && (method === "POST" || method === "PUT" || method === "DELETE")) {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      throw new ApiError(503, "OFFLINE", "إدارة البيانات المرجعية غير متاحة أثناء عدم الاتصال في هذه المرحلة");
+      throw new ApiError(503, "OFFLINE", "إدارة البيانات المرجعية غير متاحة بدون اتصال. أعد الاتصال ثم حاول مرة أخرى.");
     }
     return serverFetch<T>(path, init);
   }
@@ -128,18 +128,77 @@ async function desktopFetch<T>(path: string, init: RequestInit = {}): Promise<T>
   if (path === "/api/sync/now" && method === "POST") return d.sync.now() as Promise<T>;
   if (path === "/api/sync/conflicts" && method === "GET") return d.conflicts.list() as Promise<T>;
 
+  // Excel & Reports - prefer server when online for central history/aggregation; use local when offline.
+  const online = typeof navigator !== "undefined" ? navigator.onLine : true;
+  if (path.startsWith("/api/excel/") || path.startsWith("/api/reports/")) {
+    if (online) {
+      try { return await serverFetch<T>(path, init); } catch (e) { /* fall through to local if network fails */ }
+    }
+    if (path === "/api/excel/template" && method === "GET") {
+      const r = await d.excel.template();
+      return { __base64: r.base64, __fileName: r.fileName } as T;
+    }
+    if (path === "/api/excel/import/preview" && method === "POST" && isForm) {
+      const fd = init.body as FormData;
+      const file = fd.get("file") as File | null;
+      if (!file) throw new ApiError(400, "FILE_REQUIRED", "ملف الإكسل مطلوب");
+      const operationId = String(fd.get("operationId") || crypto.randomUUID());
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const b64 = btoa(bin);
+      return d.excel.preview({ fileName: file.name, fileBase64: b64, operationId }) as Promise<T>;
+    }
+    if (path === "/api/excel/import/commit" && method === "POST" && isForm) {
+      const fd = init.body as FormData;
+      const file = fd.get("file") as File | null;
+      if (!file) throw new ApiError(400, "FILE_REQUIRED", "ملف الإكسل مطلوب");
+      const operationId = String(fd.get("operationId") || "");
+      const mode = String(fd.get("mode") || "");
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const b64 = btoa(bin);
+      return d.excel.commit({ fileName: file.name, fileBase64: b64, operationId, mode }) as Promise<T>;
+    }
+    if (path.startsWith("/api/excel/import/history") && method === "GET") {
+      return d.excel.history() as Promise<T>;
+    }
+    if (path.startsWith("/api/excel/export/permits") && method === "GET") {
+      const u = new URL(path, "http://local");
+      const filters = Object.fromEntries(u.searchParams.entries());
+      const r = await d.excel.export(filters);
+      return { __base64: r.base64, __fileName: r.fileName } as T;
+    }
+    if (path.startsWith("/api/reports/permits") && method === "GET") {
+      const u = new URL(path, "http://local");
+      const filters = Object.fromEntries(u.searchParams.entries());
+      return d.reports.permits(filters) as Promise<T>;
+    }
+    if (!online) throw new ApiError(503, "OFFLINE", "هذه العملية تتطلب اتصالاً بالخادم أو غير مدعومة محليًا حاليًا.");
+  }
+
   // fallback to server
   return serverFetch<T>(path, init);
 }
 
 async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
+  if (init.body && !headers.has("Content-Type") && !isForm) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "include" });
   } catch {
     throw new ApiError(503, "NETWORK_ERROR", "تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.");
+  }
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("spreadsheetml") || contentType.includes("application/octet-stream")) {
+    if (!res.ok) throw new ApiError(res.status, "DOWNLOAD_ERROR", "تعذر تنزيل الملف");
+    const blob = await res.blob();
+    return { __blob: blob, __fileName: parseFileName(res.headers.get("content-disposition")) } as T;
   }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
@@ -148,6 +207,40 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
     throw new ApiError(res.status, err?.code ?? "UNKNOWN_ERROR", err?.message ?? "حدث خطأ غير متوقع", err?.details);
   }
   return data as T;
+}
+
+function parseFileName(cd: string | null): string {
+  if (!cd) return "export.xlsx";
+  const m = cd.match(/filename\*=UTF-8''([^;]+)/i) || cd.match(/filename="?([^";]+)"?/i);
+  if (m?.[1]) try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+  return "export.xlsx";
+}
+
+function triggerDownload(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export async function apiDownload(path: string): Promise<void> {
+  const res: any = await apiFetch<any>(path);
+  if (res?.__blob) {
+    triggerDownload(res.__blob, res.__fileName || "export.xlsx");
+    return;
+  }
+  if (res?.__base64) {
+    const bin = atob(res.__base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    triggerDownload(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), res.__fileName || "export.xlsx");
+    return;
+  }
+  throw new ApiError(500, "DOWNLOAD_ERROR", "تعذر تنزيل الملف");
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {

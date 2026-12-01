@@ -1,7 +1,7 @@
-# Deployment (Phase 4)
+# Deployment (Phase 5)
 
 ## Status
-No deployment performed. No credentials configured. Wasmer PostgreSQL connectivity **not verified**. Desktop sync implemented locally; Electron packaging/runtime/native-module verification is not complete in this sandbox.
+No deployment performed. No credentials configured. Wasmer PostgreSQL connectivity **not verified**. Desktop sync and Phase 5 Excel offline support implemented locally; Electron packaging/runtime/native-module verification is not complete in this sandbox.
 
 ## Targets
 - Web: Vercel (Next.js)
@@ -13,6 +13,7 @@ No deployment performed. No credentials configured. Wasmer PostgreSQL connectivi
 - Express app exported as default handler from `apps/api/api/index.ts` (`export default app`) - compatible with Vercel function invocation pattern.
 - No in-memory session store: sessions stored in PostgreSQL (`sessions` table, token hash only).
 - No persistent background workers or process-level queues. Sync uses bounded HTTP push/pull endpoints.
+- Excel files are parsed in memory with a 5MB cap; nothing is written to the serverless filesystem.
 - Rate limiting uses in-memory `express-rate-limit` - **per-instance only** in serverless; acceptable for current phase, move to shared store for production scale.
 - PostgreSQL connection pooling uses `pg.Pool` with configurable `DATABASE_POOL_MAX` (default 5). In serverless, keep pool small; consider external pooler if Wasmer/Vercel connection limits require it.
 - `TRUST_PROXY=true` should be set in production behind Vercel proxy for correct IP/rate-limit behavior.
@@ -50,20 +51,23 @@ If web and API are on different origins/projects, set:
 - `CORS_ORIGIN` to exact web origin
 - Ensure HTTPS
 
-## Desktop / Sync Deployment Notes
-- Run `003_sync.sql` before enabling desktop sync clients.
+## Desktop / Sync / Excel Deployment Notes
+- Run migrations `001_init_auth.sql`, `002_business_core.sql`, `003_sync.sql`, and `004_imports.sql` before enabling desktop sync and Excel endpoints.
 - Electron desktop uses `DESKTOP_WEB_URL` (dev) / packaged app URL and `NEXT_PUBLIC_API_URL`/`DESKTOP_API_URL` for API base. No secrets should be placed in web public env vars.
-- `better-sqlite3` is a native module; target build/packaging environment must rebuild it for Electron as needed.
-- Desktop login requires connectivity to obtain session token; after session is cached, local create/edit/delete works offline and syncs later.
+- `better-sqlite3` is a native module; target build/packaging environment must rebuild it for Electron as needed. ExcelJS is pure JS and needs no native rebuild.
+- Desktop login requires connectivity to obtain session token; after session is cached, local create/edit/delete and Excel import/export work offline and sync later.
+- Offline reference-data administration is not available; imported references must already exist in the local cache.
 
 ## Deployment Checklist (when ready)
-- [ ] Isolated PostgreSQL migrations 001-003 verified
+- [ ] Isolated PostgreSQL migrations 001-004 verified
 - [ ] Wasmer connection verified from deployment environment
 - [ ] Env vars configured in Vercel
 - [ ] `GET /api/health` returns 200
 - [ ] `GET /api/health/db` returns 200
 - [ ] Auth login/logout/me verified
 - [ ] Device register + sync push/pull verified
+- [ ] Excel template/preview/commit/history/export verified with a real account
+- [ ] Reports verified with filtered data
 - [ ] CORS/cookies verified across origins
 - [ ] Electron desktop packaging/native module verified on Windows target
 - [ ] No secrets in repo

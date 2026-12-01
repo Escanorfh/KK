@@ -47,6 +47,13 @@ export async function createUser(input: {
   return row;
 }
 
+export async function listUsers(): Promise<PublicUser[]> {
+  const result = await query<PublicUser>(
+    `SELECT id, username, display_name, status, created_at, updated_at FROM users ORDER BY display_name ASC`,
+  );
+  return result.rows;
+}
+
 export function toPublicUser(user: UserRow): PublicUser {
   const { password_hash: _passwordHash, ...publicUser } = user;
   return publicUser;

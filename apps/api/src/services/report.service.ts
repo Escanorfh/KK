@@ -1,0 +1,119 @@
+import { query } from "@disbursement/database";
+
+export interface ReportFilters {
+  dateFrom?: string;
+  dateTo?: string;
+  projectId?: string;
+  sectorId?: string;
+  requestingEntityId?: string;
+  creatorId?: string;
+}
+
+function buildWhere(filters: ReportFilters) {
+  const where: string[] = ["p.deleted_at IS NULL"];
+  const params: unknown[] = [];
+  if (filters.dateFrom) { params.push(filters.dateFrom); where.push(`p.permit_date >= $${params.length}`); }
+  if (filters.dateTo) { params.push(filters.dateTo); where.push(`p.permit_date <= $${params.length}`); }
+  if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
+  if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
+  if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
+  if (filters.creatorId) { params.push(filters.creatorId); where.push(`p.created_by_user_id = $${params.length}`); }
+  return { whereSql: `WHERE ${where.join(" AND ")}`, params };
+}
+
+export async function getPermitReports(filters: ReportFilters) {
+  const { whereSql, params } = buildWhere(filters);
+
+  const totalRes = await query<{ count: string }>(
+    `SELECT COUNT(*)::text AS count FROM disbursement_permits p ${whereSql}`, params
+  );
+
+  const byProject = await query<any>(
+    `SELECT pr.id, pr.name, COUNT(*)::int AS permit_count
+     FROM disbursement_permits p
+     JOIN projects pr ON pr.id = p.project_id
+     ${whereSql}
+     GROUP BY pr.id, pr.name
+     ORDER BY permit_count DESC, pr.name ASC`,
+    params
+  );
+
+  const bySector = await query<any>(
+    `SELECT COALESCE(s.id::text, 'none') AS id, COALESCE(s.name, 'بدون قطاع') AS name, COUNT(*)::int AS permit_count
+     FROM disbursement_permits p
+     LEFT JOIN sectors s ON s.id = p.sector_id
+     ${whereSql}
+     GROUP BY s.id, s.name
+     ORDER BY permit_count DESC, name ASC`,
+    params
+  );
+
+  const byEntity = await query<any>(
+    `SELECT re.id, re.name, COUNT(*)::int AS permit_count
+     FROM disbursement_permits p
+     JOIN requesting_entities re ON re.id = p.requesting_entity_id
+     ${whereSql}
+     GROUP BY re.id, re.name
+     ORDER BY permit_count DESC, re.name ASC`,
+    params
+  );
+
+  const topItems = await query<any>(
+    `SELECT i.item_name, COUNT(*)::int AS occurrence_count
+     FROM disbursement_items i
+     JOIN disbursement_permits p ON p.id = i.permit_id
+     ${whereSql}
+     GROUP BY i.item_name
+     ORDER BY occurrence_count DESC, i.item_name ASC
+     LIMIT 20`,
+    params
+  );
+
+  // Aggregate quantities only by same unit (unit_id). Items without unit or with free-text only are excluded from unit totals.
+  const qtyByUnit = await query<any>(
+    `SELECT u.id AS unit_id, u.name AS unit_name, SUM(COALESCE(i.quantity,0))::float AS total_quantity, COUNT(*)::int AS item_count
+     FROM disbursement_items i
+     JOIN disbursement_permits p ON p.id = i.permit_id
+     JOIN units u ON u.id = i.unit_id
+     ${whereSql} AND i.quantity IS NOT NULL
+     GROUP BY u.id, u.name
+     ORDER BY total_quantity DESC, u.name ASC`,
+    params
+  );
+
+  const daily = await query<any>(
+    `SELECT p.permit_date::text AS period, COUNT(*)::int AS permit_count
+     FROM disbursement_permits p
+     ${whereSql}
+     GROUP BY p.permit_date
+     ORDER BY p.permit_date DESC
+     LIMIT 31`,
+    params
+  );
+
+  const monthly = await query<any>(
+    `SELECT to_char(date_trunc('month', p.permit_date), 'YYYY-MM') AS period, COUNT(*)::int AS permit_count
+     FROM disbursement_permits p
+     ${whereSql}
+     GROUP BY date_trunc('month', p.permit_date)
+     ORDER BY date_trunc('month', p.permit_date) DESC
+     LIMIT 24`,
+    params
+  );
+
+  return {
+    filters,
+    totalPermits: Number(totalRes.rows[0]?.count ?? 0),
+    byProject: byProject.rows,
+    bySector: bySector.rows,
+    byRequestingEntity: byEntity.rows,
+    topItemNames: topItems.rows,
+    quantityByUnit: qtyByUnit.rows,
+    dailyCounts: daily.rows.reverse(),
+    monthlyCounts: monthly.rows.reverse(),
+    notes: [
+      "إجماليات الكميات تُحسب فقط للأصناف المرتبطة بوحدة مرجعية موحدة وبها كمية رقمية.",
+      "لا يتم دمج الكميات عبر وحدات مختلفة.",
+    ],
+  };
+}
