@@ -1,5 +1,7 @@
 # Deployment (Phase 6 hardening notes)
 
+Phase 7 Vercel project roots, build commands, the source-derived environment-variable checklist and the deployment validation checklist are in [VERCEL.md](VERCEL.md). This file keeps the earlier hardening findings.
+
 ## Status
 No deployment performed. No Wasmer credentials configured. Wasmer PostgreSQL connectivity **not verified**. Phase 6 local hardening, regression tests and documentation are recorded in [PHASE6.md](PHASE6.md). A Windows x64 NSIS installer was built locally and packaged SQLite/GUI smoke checks passed; full release-sequence and signing checks remain open. A read-only connection verifier is prepared and dry-run against an isolated local database, but has not been run against Wasmer.
 
@@ -53,7 +55,8 @@ Local dry-run result: `9` checks, `0` failed, `2` expected warnings (TLS disable
 
 ## Required Env Vars (Web project)
 - `NEXT_PUBLIC_API_URL` (public)
-- `NEXT_PUBLIC_APP_ENV` (optional)
+
+`NEXT_PUBLIC_APP_ENV`, `APP_NAME`, `API_BASE_URL`, `SYNC_API_URL` and `SYNC_POLL_INTERVAL_MS` appear in the legacy `.env.example` but are not read by current source; see [VERCEL.md](VERCEL.md).
 
 ## Cross-Origin Cookie Note
 If web and API are on different origins/projects, set:

@@ -16,6 +16,8 @@
     "build:web": "npm run build -w @disbursement/web",
     "build:api": "npm run build -w @disbursement/api",
     "build:desktop": "npm run build -w @disbursement/desktop",
+    "build:web:vercel": "npm run build -w @disbursement/shared -w @disbursement/contracts -w @disbursement/validation -w @disbursement/database && npm run build -w @disbursement/web",
+    "build:api:vercel": "npm run build -w @disbursement/shared -w @disbursement/contracts -w @disbursement/validation -w @disbursement/database && npm run build -w @disbursement/api",
     "lint": "npm run lint --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",

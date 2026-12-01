@@ -64,7 +64,7 @@ Status values: **PASS** (verified with evidence), **PARTIAL** (implemented but e
 - Add smallest safe first-login password-change flow (API + middleware + minimal web UI) with a new-password policy and audit event.
 - Acceptance: automated tests cover creation, repeat bootstrap (no duplicate/no reset), login flag, change-password success, weak/mismatched password rejection, and continued access for unflagged users.
 
-### Stage 4 — Vercel readiness — target: PARTIAL (deployment itself BLOCKED)
+### Stage 4 — Vercel readiness — PARTIAL (deployment itself BLOCKED)
 - Confirm API serverless root `apps/api` and handler export; document web/API roots and build commands.
 - Produce exhaustive env-var checklist derived from source only, with purpose/required/format/location; no invented variables, no values.
 - Produce deployment validation checklist (health, login, CSRF, CORS, cookies, DB pooling, cold starts, request limits, multi-user isolation).
