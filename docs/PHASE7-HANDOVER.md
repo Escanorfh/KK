@@ -1,9 +1,9 @@
 # Phase 7 — Final production handover
 
-**Date:** 2026-12-01  
-**Branch:** `master`  
-**Committed HEAD:** `0e17f26`  
-**Remote:** none configured — nothing pushed  
+**Date:** 2026-12-01
+**Branch:** `master`
+**Committed HEAD:** `cf011b7`
+**Remote:** none configured — nothing pushed
 **Deployment/production access:** none performed by this agent
 
 ## 1. What was delivered
