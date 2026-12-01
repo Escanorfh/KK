@@ -96,7 +96,7 @@
 
 No Wasmer connection, identity check, PostgreSQL version check, TLS negotiation, migration-state check, or read-only diagnostic was performed. No production data was accessed or modified.
 
-### Backup and restore strategy (documentation only; not tested here)
+### Backup and restore strategy (locally verified on isolated databases)
 
 Recommended production approach:
 
@@ -107,7 +107,7 @@ Recommended production approach:
 5. Migration recovery: because migrations are transactional and filename-tracked, a failed migration should leave no filename row and no partial DDL. Restore from backup, then re-run `npm run db:migrate -w @disbursement/api` against the isolated restored instance.
 6. Verification after restore: confirm `schema_migrations`, foreign keys, permit/item counts, soft-delete tombstones, sync sequences, idempotency records, import history, and audit history.
 
-No backup or restore was executed in this phase; this section is a procedure, not a test claim.
+Local drill executed against two temporary databases on the isolated PostgreSQL instance at `127.0.0.1:55433`; no production endpoint or production data was touched. A custom-format `pg_dump` was taken from a freshly migrated source DB seeded with 1 user, 2 projects (1 soft-deleted), 2 permits (1 soft-deleted), 2 items, 1 sync checkpoint, 1 sync idempotency record, 1 import operation and 1 audit log. The dump was restored into a separate empty DB with `pg_restore`, then `npm run db:migrate -w @disbursement/api` reported 0 applied / 5 skipped migrations (idempotent). Row counts and per-table `md5` digests matched for every table, all 28 foreign-key constraints had 0 orphan rows, the dump SHA-256 was unchanged before and after restore, and both temporary databases were dropped afterwards. This validates the logical-backup path only; WAL/PITR and cutover procedures remain untested.
 
 ---
 
@@ -217,6 +217,7 @@ Environment: Node `v22.19.0`, npm `10.9.3`, Electron `36.9.5`, `electron-builder
 | Silent installer into isolated temp directory | PASS | NSIS `/S /D=<temp>` exit code 0; installed executable and `resources/app.asar` present. |
 | Packaged native-module load (`ELECTRON_RUN_AS_NODE=1`) | PASS | `better-sqlite3` loaded from the packaged app and reported SQLite `3.54.1`. |
 | Packaged GUI smoke launch with isolated `--user-data-dir` | PASS | Process stayed alive 7 seconds; `data/disbursement.sqlite` created with all expected local tables; no stderr; all test processes stopped. |
+| Backup/restore drill on isolated PostgreSQL DBs | PASS | Custom `pg_dump` (57,475 bytes, SHA-256 `27A9374F2EDBE54702E8D75E5FAE00CB47AC3CF954C8665D7B2224087000AB7D`) restored into a separate DB; 0 applied / 5 skipped migrations; counts and per-table MD5 digests matched; 28 FKs with 0 orphans; temporary DBs dropped. |
 | `npm audit --json` | RECORDED | 12 total: 0 info, 0 low, 7 moderate, 3 high, 2 critical. Application tree is 6 total after safe `postcss`/`uuid` overrides; the other 6 are dev-only advisories from `electron-builder` tooling. No auto-fix or major upgrade applied. |
 | `npm audit --omit=dev --json` | RECORDED | 1 runtime: 0 critical, 1 high (`zod`), 0 moderate. Reduced from 5 and unchanged by installer tooling; remaining major upgrades pending approval. |
 | `npm ls --depth=0 --offline` | PASS with known notes | No `invalid`, `missing` or unmet dependencies. Two pre-existing extraneous packages remain in `node_modules` (`@emnapi/runtime@1.11.3`, `@img/sharp-wasm32@0.35.6`); not introduced by this change and not tracked. |
@@ -232,7 +233,7 @@ Performance measurements (1,000 permits + 1,000 items, isolated local PostgreSQL
 | Sync pull (limit 100) | `19.15` ms |
 | 8 simultaneous creates | 8/8 HTTP 201, total count `1008` — no lost writes |
 
-Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/migration state/read-only diagnostics; Vercel project settings, function timeout, proxy trust, production CORS/cookies and cold starts; full packaged GUI data-integrity sequence, installer upgrade preservation and code signing; backup/restore drill; multi-instance shared rate limiting; runtime dependency major upgrades. The Windows x64 installer build, packaged native-module load and a short GUI smoke launch were verified locally.
+Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/migration state/read-only diagnostics; Vercel project settings, function timeout, proxy trust, production CORS/cookies and cold starts; full packaged GUI data-integrity sequence, installer upgrade preservation and code signing; WAL/PITR and production cutover; multi-instance shared rate limiting; runtime dependency major upgrades. The Windows x64 installer build, packaged native-module load, short GUI smoke launch, and logical backup/restore drill were verified locally.
 
 ---
 
@@ -251,7 +252,7 @@ Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/mig
 - [ ] Vercel project settings/function timeout/CORS/cookie behavior verified in a real deployment.
 - [x] Windows x64 NSIS installer built; packaged native-module load and short GUI smoke launch verified.
 - [ ] Full packaged GUI data-integrity sequence, installer upgrade preservation and code signing verified.
-- [ ] Backup/restore procedure executed against an isolated restored copy.
+- [x] Logical backup/restore drill executed against isolated restored copy.
 - [ ] Shared rate-limit store selected and configured if multi-instance production throttling is required.
 - [ ] Dependency major upgrades approved, migrated and re-audited.
 
@@ -260,7 +261,7 @@ Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/mig
 1. **Wasmer / central DB** — no `DATABASE_URL` or credentials in the environment; connection, TLS, version, migration state and read-only diagnostics cannot be run. No production data was touched.
 2. **Vercel** — deployment is forbidden; project root (`apps/api`), function timeout, proxy trust, CORS/cookie behavior in production and cold starts remain unverified.
 3. **Electron Windows** — provisional unsigned NSIS installer built and installed into an isolated directory; packaged SQLite load and short GUI smoke launch verified. Full GUI data-integrity sequence, installer upgrade preservation, approved app identity/icon and signing remain unverified. No publishing performed.
-4. **Backup/restore** — documented only; no drill executed.
+4. **Backup/restore** — logical `pg_dump`/`pg_restore` drill passed on isolated seeded DBs; WAL/PITR and production cutover remain untested.
 5. **Rate limiting** — in-memory only; a shared store is required for multi-instance serverless throttling.
 6. **Dependencies** — safe overrides reduced the application tree from 10 total / 5 runtime to 6 total / 1 runtime (`zod` high). Adding `electron-builder` for local installer verification raised the all-dependency audit to 12 total (6 extra dev-only advisories) while runtime remains 1. Remaining fixes require major upgrades (`zod` 4, `vitest` 5, `electron` 45) and explicit approval; `extract-zip` has no fixed release.
 
