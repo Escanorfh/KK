@@ -1,7 +1,7 @@
 # Deployment (Phase 6 hardening notes)
 
 ## Status
-No deployment performed. No credentials configured. Wasmer PostgreSQL connectivity **not verified**. Phase 6 local hardening, regression tests and documentation are recorded in [PHASE6.md](PHASE6.md). Electron packaging/runtime/native-module verification is not complete in this sandbox.
+No deployment performed. No Wasmer credentials configured. Wasmer PostgreSQL connectivity **not verified**. Phase 6 local hardening, regression tests and documentation are recorded in [PHASE6.md](PHASE6.md). A Windows x64 NSIS installer was built locally and packaged SQLite/GUI smoke checks passed; full release-sequence and signing checks remain open. A read-only connection verifier is prepared and dry-run against an isolated local database, but has not been run against Wasmer.
 
 ## Targets
 - Web: Vercel (Next.js)
@@ -22,6 +22,17 @@ No deployment performed. No credentials configured. Wasmer PostgreSQL connectivi
 - **Not verified.** No Wasmer DATABASE_URL/credentials were provided in this environment.
 - Local isolated PostgreSQL 18 test cluster was used for migration and integration test verification.
 - Before production deployment, verify: TLS requirements, connection limits, pooler compatibility, network access from Vercel, and SSL certificate behavior (`DATABASE_SSL`, `DATABASE_SSL_REJECT_UNAUTHORIZED`).
+
+### Read-only connection verifier (prepared, not yet run against Wasmer)
+`apps/api/src/scripts/verify-wasmer.ts` is available via `npm run db:verify-wasmer -w @disbursement/api`. It is intended to be run from the deployment environment once the Wasmer `DATABASE_URL` is supplied there:
+
+- Reads `DATABASE_URL` / `DATABASE_SSL` / `DATABASE_SSL_REJECT_UNAUTHORIZED` / `DATABASE_POOL_MAX` through the application's own `getDatabaseConfig`, so it exercises the same settings the API will use.
+- Validates URL shape, TLS settings and pool bounds; prints only protocol, host, port, database name and server identity. It never prints credentials, the full connection string, or query-string parameters.
+- Opens one pooled connection and runs all database checks inside `BEGIN READ ONLY ... ROLLBACK`. It does not run migrations, create objects, or modify data.
+- Checks PostgreSQL version/identity, negotiated TLS (`pg_stat_ssl`), migration filenames in `schema_migrations`, all 14 required tables, `SELECT`/`INSERT`/`UPDATE`/`DELETE` privileges on present tables, and read-only row counts.
+- Exit code is `1` on any `FAIL` and `0` otherwise; `WARN` is used for conditions that are acceptable locally but should be revisited in production (for example TLS disabled). Missing/invalid `DATABASE_URL` fails without exposing its contents.
+
+Local dry-run result: `9` checks, `0` failed, `2` expected warnings (TLS disabled locally) against `disbursement_test` on `127.0.0.1:55433`. A before/after database digest was unchanged, confirming the verifier performed no writes. This does **not** constitute Wasmer verification.
 
 ## Required Env Vars (API project)
 - `DATABASE_URL` (secret)
@@ -59,8 +70,9 @@ If web and API are on different origins/projects, set:
 - Offline reference-data administration is not available; imported references must already exist in the local cache.
 
 ## Deployment Checklist (when ready)
-- [ ] Isolated PostgreSQL migrations 001-004 verified
-- [ ] Wasmer connection verified from deployment environment
+- [x] Isolated PostgreSQL migrations 001-005 verified
+- [x] Read-only connection verifier implemented and dry-run locally
+- [ ] Wasmer connection verified from deployment environment with the read-only verifier
 - [ ] Env vars configured in Vercel
 - [ ] `GET /api/health` returns 200
 - [ ] `GET /api/health/db` returns 200

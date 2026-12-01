@@ -94,7 +94,7 @@
 
 `AUTH_SESSION_SECRET` was previously documented but is not read by the application; it was removed from configuration templates and must not be treated as a required secret. Sessions rely on random tokens with hashed storage.
 
-No Wasmer connection, identity check, PostgreSQL version check, TLS negotiation, migration-state check, or read-only diagnostic was performed. No production data was accessed or modified.
+No Wasmer connection, identity check, PostgreSQL version check, TLS negotiation, migration-state check, or read-only diagnostic was performed **against the production/Wasmer endpoint**. A read-only verifier (`apps/api/src/scripts/verify-wasmer.ts`, `npm run db:verify-wasmer -w @disbursement/api`) was implemented and dry-run against the isolated local PostgreSQL database; it validates URL shape, TLS/pool settings, server identity and negotiated TLS, migration filenames, required tables, privileges and row counts inside `BEGIN READ ONLY ... ROLLBACK`, masking all credentials. No production data was accessed or modified.
 
 ### Backup and restore strategy (locally verified on isolated databases)
 
@@ -211,6 +211,9 @@ Environment: Node `v22.19.0`, npm `10.9.3`, Electron `36.9.5`, `electron-builder
 | `npm run build` | PASS | All workspaces; Next.js 15.5.29 compiled, 13 static pages generated, `/import` and `/reports` routes present. |
 | `npm test` | PASS | API: 10 files / 63 tests passed. Desktop: 4 files / 30 tests passed. |
 | API phase5 forced-rollback stderr (`Unhandled API error ... P0001`, `reject_fail_item()`) | EXPECTED | Intentional failure-injection test; the test passes. Not a test failure. |
+| `npm run db:verify-wasmer -w @disbursement/api` (local dry-run) | PASS | 9 checks, 0 failed, 2 expected warnings (TLS disabled locally). Masked output only: protocol/host/port/database/server identity; no credentials, connection string or query params printed. Not run against Wasmer. |
+| Verifier no-write confirmation | PASS | Database SHA-256 digest of all public tables and row counts unchanged across a verifier run; all queries executed inside `BEGIN READ ONLY ... ROLLBACK`. |
+| Verifier failure paths | PASS | Missing `DATABASE_URL` and unreachable host both exit `1` with no credential/URL disclosure. A driver-level `sslmode` warning may appear for URLs containing `sslmode=...`; it contains no secrets. |
 | `npx vitest run tests/phase6-performance.test.ts` (in `apps/api`) | PASS | 1 file / 2 tests passed; measurements below. |
 | Override resolution | PASS | `uuid` 11.1.1, root `postcss` 8.5.34, no `next/node_modules/postcss`; optional platform entries preserved (116 platform packages including `fsevents` and win32 SWC). |
 | `npm run dist:win -w @disbursement/desktop` | PASS | `electron-builder@26.18.0`; unsigned x64 NSIS installer built (`apps/desktop/dist-installer/Disbursement Desktop Setup 0.1.0.exe`, 105,033,299 bytes); `npmRebuild: false` packaged the existing N-API prebuild. |
@@ -233,7 +236,7 @@ Performance measurements (1,000 permits + 1,000 items, isolated local PostgreSQL
 | Sync pull (limit 100) | `19.15` ms |
 | 8 simultaneous creates | 8/8 HTTP 201, total count `1008` — no lost writes |
 
-Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/migration state/read-only diagnostics; Vercel project settings, function timeout, proxy trust, production CORS/cookies and cold starts; full packaged GUI data-integrity sequence, installer upgrade preservation and code signing; WAL/PITR and production cutover; multi-instance shared rate limiting; runtime dependency major upgrades. The Windows x64 installer build, packaged native-module load, short GUI smoke launch, and logical backup/restore drill were verified locally.
+Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/migration state/read-only diagnostics **against the real Wasmer endpoint** (the verifier exists but was only dry-run locally); Vercel project settings, function timeout, proxy trust, production CORS/cookies and cold starts; full packaged GUI data-integrity sequence, installer upgrade preservation and code signing; WAL/PITR and production cutover; multi-instance shared rate limiting; runtime dependency major upgrades. The Windows x64 installer build, packaged native-module load, short GUI smoke launch, logical backup/restore drill, and local dry-run of the read-only verifier were verified locally.
 
 ---
 
@@ -248,7 +251,8 @@ Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/mig
 - [x] Reproducible local performance harness added.
 - [x] Documentation updated.
 - [x] Safe-compatible dependency overrides applied and re-audited.
-- [ ] Wasmer connection/TLS/migration state verified from deployment environment.
+- [x] Read-only Wasmer verifier implemented and dry-run against an isolated local database.
+- [ ] Wasmer connection/TLS/migration state verified from deployment environment with the verifier.
 - [ ] Vercel project settings/function timeout/CORS/cookie behavior verified in a real deployment.
 - [x] Windows x64 NSIS installer built; packaged native-module load and short GUI smoke launch verified.
 - [ ] Full packaged GUI data-integrity sequence, installer upgrade preservation and code signing verified.
@@ -258,7 +262,7 @@ Explicitly **not** verified (no PASS claim): Wasmer connectivity/TLS/version/mig
 
 ## Remaining Blockers
 
-1. **Wasmer / central DB** — no `DATABASE_URL` or credentials in the environment; connection, TLS, version, migration state and read-only diagnostics cannot be run. No production data was touched.
+1. **Wasmer / central DB** — no `DATABASE_URL` or credentials in the environment; the read-only verifier is prepared and locally dry-run, but connection, TLS, version, migration state and read-only diagnostics cannot be run against Wasmer until credentials are supplied in the deployment environment. No production data was touched.
 2. **Vercel** — deployment is forbidden; project root (`apps/api`), function timeout, proxy trust, CORS/cookie behavior in production and cold starts remain unverified.
 3. **Electron Windows** — provisional unsigned NSIS installer built and installed into an isolated directory; packaged SQLite load and short GUI smoke launch verified. Full GUI data-integrity sequence, installer upgrade preservation, approved app identity/icon and signing remain unverified. No publishing performed.
 4. **Backup/restore** — logical `pg_dump`/`pg_restore` drill passed on isolated seeded DBs; WAL/PITR and production cutover remain untested.

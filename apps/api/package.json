@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "db:migrate": "tsx src/scripts/migrate.ts",
-    "db:bootstrap-admin": "tsx src/scripts/bootstrap-admin.ts"
+    "db:bootstrap-admin": "tsx src/scripts/bootstrap-admin.ts",
+    "db:verify-wasmer": "tsx src/scripts/verify-wasmer.ts"
   },
   "dependencies": {
     "@disbursement/contracts": "0.1.0",
