@@ -87,17 +87,23 @@ If web and API are on different origins, set `AUTH_COOKIE_SECURE=true`, `AUTH_CO
 
 Do not mark any BLOCKED item PASS until it has been executed against the real deployment with evidence.
 
-## GitHub push (user performs)
+## GitHub push — COMPLETED
 
-The current branch is `master`; no remote is configured. Preserve the existing repository and history:
+The full repository history was pushed by explicit user request. The target repo is `https://github.com/Escanorfh/SARF.git`; the earlier `Escanorh` URL was verified to not exist. The local `master` branch was renamed to `main` and `origin/main` now matches local `HEAD`.
 
 ```bash
 cd D:\work\sarf
-git remote add origin https://github.com/Escanorh/SARF.git
-git push -u origin master
+git remote add origin https://github.com/Escanorfh/SARF.git
+git branch -M main
+git push -u origin main
 ```
 
-Do **not** run `git init`, `git branch -M main`, or the `Escanorfh` URL that appeared in pasted setup instructions. If the GitHub repository's default branch must be `main`, the user may rename it deliberately (`git branch -m master main`) before pushing; that decision was not made by this agent.
+`git init` and a synthetic "first commit" were intentionally not used: the repository already contained the full Phase 1–7 history, which was preserved. For a new clone elsewhere:
+
+```bash
+git clone https://github.com/Escanorfh/SARF.git
+cd SARF
+```
 
 ## Remaining Vercel limitations
 

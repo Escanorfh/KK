@@ -1,9 +1,9 @@
 # Phase 7 — Final production handover
 
 **Date:** 2026-12-01
-**Branch:** `master`
-**Phase 7 commits:** `8df8ac5` … `1e30658` (run `git log -1` for current HEAD)
-**Remote:** none configured — nothing pushed
+**Branch:** `main` (renamed from `master` on explicit user request at handover)
+**Phase 7 commits:** `8df8ac5` … `bd47606` (run `git log -1` for current HEAD)
+**Remote:** `origin` = `https://github.com/Escanorfh/SARF.git` — full history pushed to `main`
 **Deployment/production access:** none performed by this agent
 
 ## 1. What was delivered
@@ -185,14 +185,14 @@ No blocker is hidden or reclassified as PASS.
 
 ## 11. Exact manual steps for the user
 
-1. **Push (you authorize and run):** from `D:\work\sarf`, add the correct remote and push the existing `master` history:
+1. **Push — COMPLETED:** full history pushed to `origin/main` at `https://github.com/Escanorfh/SARF.git`. Continue from a fresh clone:
 
    ```bash
-   git remote add origin https://github.com/Escanorh/SARF.git
-   git push -u origin master
+   git clone https://github.com/Escanorfh/SARF.git
+   cd SARF
    ```
 
-   Do **not** run `git init`, `git branch -M main`, or use the `Escanorfh` URL from the pasted setup instructions. If the GitHub default branch must be `main`, rename it deliberately yourself first.
+   No new work should start with `git init`; always clone the existing history.
 2. **Database:** provision Wasmer PostgreSQL, set API env, run `npm run db:verify-wasmer -w @disbursement/api`, apply migrations in section 4, run `verification.sql`, and seed reference data.
 3. **Admin:** set the three bootstrap variables in the API environment, run `npm run db:bootstrap-admin -w @disbursement/api`, then log in and change the temporary password at first login.
 4. **Vercel:** create the two projects with the settings in section 7, configure env from `docs/VERCEL.md`, deploy, and execute the validation checklist there. Record results; do not mark BLOCKED items PASS without evidence.
