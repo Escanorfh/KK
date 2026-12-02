@@ -409,4 +409,3 @@ INSERT INTO schema_migrations (filename) VALUES
   ('005_hardening.sql'),
   ('006_password_change_required.sql')
 ON CONFLICT (filename) DO NOTHING;
-
