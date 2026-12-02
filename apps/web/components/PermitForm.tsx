@@ -1,13 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, FormEvent, KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, FormEvent, KeyboardEvent, ReactNode } from "react";
 import { apiFetch, getErrorMessage, ApiError } from "@/lib/api";
 import type { ReferenceData, Permit } from "@/lib/types";
-import { Button, Input, Select, Textarea, Alert, Card, CardBody } from "./ui";
+import { readCachedTextValues, writeCachedTextValues, clearCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
+import { Button, Alert, Card, CardBody } from "./ui";
 
 type ItemRow = { itemName: string; quantity: string; unitId: string; unitText: string; notes: string };
 
 const emptyItem = (): ItemRow => ({ itemName: "", quantity: "", unitId: "", unitText: "", notes: "" });
+
+const isBlankItem = (it: ItemRow) =>
+  !it.itemName.trim() && !it.quantity.trim() && !it.unitId && !it.unitText.trim() && !it.notes.trim();
+
+const inputCls =
+  "w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-slate-500 focus:ring-1 focus:ring-slate-400";
+
+const cellInputCls =
+  "w-full rounded border border-slate-200 bg-white px-1.5 py-1 text-sm outline-none focus:border-slate-500 focus:ring-1 focus:ring-slate-300";
 
 interface Props {
   mode: "create" | "edit";
@@ -15,9 +25,22 @@ interface Props {
   onSaved?: (permit: Permit) => void;
 }
 
+function Field({ label, required, children }: { label: string; required?: boolean; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-0.5 block text-xs font-medium text-slate-600">
+        {label}
+        {required ? " *" : ""}
+      </span>
+      {children}
+    </label>
+  );
+}
+
 export function PermitForm({ mode, initialPermit, onSaved }: Props) {
-  const [refs, setRefs] = useState<{ projects: ReferenceData[]; sectors: ReferenceData[]; entities: ReferenceData[]; units: ReferenceData[] } | null>(null);
+  const [refs, setRefs] = useState<{ projects: ReferenceData[]; units: ReferenceData[] } | null>(null);
   const [loadingRefs, setLoadingRefs] = useState(true);
+  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
   const [error, setError] = useState<string | null>(null);
   const [errorType, setErrorType] = useState<"validation" | "server" | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -27,13 +50,21 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
   const [permitDate, setPermitDate] = useState(initialPermit?.permit_date?.slice(0, 10) ?? new Date().toISOString().slice(0, 10));
   const [projectId, setProjectId] = useState(initialPermit?.project_id ?? "");
   const [projectQuery, setProjectQuery] = useState(initialPermit?.project_name ?? "");
-  const [sectorId, setSectorId] = useState(initialPermit?.sector_id ?? "");
-  const [requestingEntityId, setRequestingEntityId] = useState(initialPermit?.requesting_entity_id ?? "");
+  const [sectorText, setSectorText] = useState(initialPermit?.sector_text ?? initialPermit?.sector_name ?? "");
+  const [requestingEntityText, setRequestingEntityText] = useState(
+    initialPermit?.requesting_entity_text ?? initialPermit?.requesting_entity_name ?? "",
+  );
   const [notes, setNotes] = useState(initialPermit?.notes ?? "");
   const [items, setItems] = useState<ItemRow[]>(
     initialPermit?.items?.length
-      ? initialPermit.items.map((i) => ({ itemName: i.item_name, quantity: i.quantity == null ? "" : String(i.quantity), unitId: i.unit_id ?? "", unitText: i.unit_text ?? "", notes: i.notes ?? "" }))
-      : [emptyItem(), emptyItem()]
+      ? initialPermit.items.map((i) => ({
+          itemName: i.item_name,
+          quantity: i.quantity == null ? "" : String(i.quantity),
+          unitId: i.unit_id ?? "",
+          unitText: i.unit_text ?? "",
+          notes: i.notes ?? "",
+        }))
+      : [emptyItem(), emptyItem()],
   );
 
   const permitNumberRef = useRef<HTMLInputElement>(null);
@@ -44,17 +75,11 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
   useEffect(() => {
     (async () => {
       try {
-        const [projects, sectors, entities, units] = await Promise.all([
+        const [projects, units] = await Promise.all([
           apiFetch<{ data: ReferenceData[] }>("/api/reference-data/projects"),
-          apiFetch<{ data: ReferenceData[] }>("/api/reference-data/sectors"),
-          apiFetch<{ data: ReferenceData[] }>("/api/reference-data/requesting-entities"),
           apiFetch<{ data: ReferenceData[] }>("/api/reference-data/units"),
         ]);
-        setRefs({ projects: projects.data, sectors: sectors.data, entities: entities.data, units: units.data });
-        if (mode === "create" && !initialPermit) {
-          const defaultEntity = entities.data.find((e) => e.is_default) || entities.data.find((e) => e.name === "ورشة الموقع");
-          if (defaultEntity && !requestingEntityId) setRequestingEntityId(defaultEntity.id);
-        }
+        setRefs({ projects: projects.data, units: units.data });
       } catch (err) {
         setError(getErrorMessage(err));
         setErrorType("server");
@@ -62,7 +87,23 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
         setLoadingRefs(false);
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Load the text-value suggestions from the fast cache first. Only call the
+  // API when the cache is missing/expired, so opening the page does not repeat
+  // the same DISTINCT queries on every navigation.
+  useEffect(() => {
+    const cached = readCachedTextValues();
+    if (cached) { setTextValues(cached); return; }
+    void (async () => {
+      try {
+        const res = await apiFetch<{ data: PermitTextValues }>("/api/permits/text-values");
+        setTextValues(res.data);
+        writeCachedTextValues(res.data);
+      } catch {
+        // Suggestions are optional; the fields stay usable as plain text.
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -81,11 +122,13 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
   }, [refs, projectQuery]);
 
   function setItem(idx: number, patch: Partial<ItemRow>) {
-    setItems((prev) => prev.map((it, i) => i === idx ? { ...it, ...patch } : it));
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
   }
-  function addItem() { setItems((prev) => [...prev, emptyItem()]); }
+  function addItem() {
+    setItems((prev) => [...prev, emptyItem()]);
+  }
   function removeItem(idx: number) {
-    setItems((prev) => prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx));
+    setItems((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
   }
 
   function onPermitNumberKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -106,32 +149,50 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
     if (!permitNumber.trim()) return "رقم الإذن مطلوب";
     if (!permitDate) return "تاريخ الإذن مطلوب";
     if (!projectId) return "يجب اختيار المشروع";
-    if (!requestingEntityId) return "يجب اختيار جهة الطلب";
-    if (items.length < 1) return "يجب إضافة صنف واحد على الأقل";
+    if (!requestingEntityText.trim()) return "جهة الطلب مطلوبة";
+    const filled = items.filter((it) => !isBlankItem(it));
+    if (filled.length < 1) return "يجب إضافة صنف واحد على الأقل";
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      if (!it) continue;
+      if (!it || isBlankItem(it)) continue;
       if (!it.itemName.trim()) return `اسم الصنف مطلوب في السطر ${i + 1}`;
       if (it.quantity.trim() !== "" && Number.isNaN(Number(it.quantity))) return `الكمية غير صالحة في السطر ${i + 1}`;
     }
     return null;
   }
 
+  async function refreshTextValues() {
+    clearCachedTextValues();
+    try {
+      const res = await apiFetch<{ data: PermitTextValues }>("/api/permits/text-values");
+      setTextValues(res.data);
+      writeCachedTextValues(res.data);
+    } catch {
+      setTextValues({ requestingEntities: [], sectors: [] });
+    }
+  }
+
   async function submit() {
     if (saving) return;
-    setError(null); setSuccess(null); setErrorType(null);
+    setError(null);
+    setSuccess(null);
+    setErrorType(null);
     const v = validate();
-    if (v) { setError(v); setErrorType("validation"); return; }
+    if (v) {
+      setError(v);
+      setErrorType("validation");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         permitNumber: permitNumber.trim(),
         permitDate,
         projectId,
-        sectorId: sectorId || null,
-        requestingEntityId,
+        sectorText: sectorText.trim() || null,
+        requestingEntityText: requestingEntityText.trim(),
         notes: notes.trim() || null,
-        items: items.map((it) => ({
+        items: items.filter((it) => !isBlankItem(it)).map((it) => ({
           itemName: it.itemName.trim(),
           quantity: it.quantity.trim() === "" ? null : Number(it.quantity),
           unitId: it.unitId || null,
@@ -144,13 +205,21 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
       const method = mode === "create" ? "POST" : "PUT";
       const res = await apiFetch<{ data: Permit }>(url, { method, body: JSON.stringify(payload) });
       const desktop = typeof window !== "undefined" && Boolean((window as any).desktop?.isDesktop);
-      setSuccess(mode === "create"
-        ? (desktop ? "تم حفظ الإذن محليًا وسيتم مزامنته عند توفر الاتصال" : "تم حفظ إذن الصرف بنجاح")
-        : (desktop ? "تم حفظ التعديل محليًا وسيتم مزامنته عند توفر الاتصال" : "تم تحديث إذن الصرف بنجاح"));
+      setSuccess(
+        mode === "create"
+          ? desktop
+            ? "تم حفظ الإذن محليًا وسيتم مزامنته عند توفر الاتصال"
+            : "تم حفظ إذن الصرف بنجاح"
+          : desktop
+            ? "تم حفظ التعديل محليًا وسيتم مزامنته عند توفر الاتصال"
+            : "تم تحديث إذن الصرف بنجاح",
+      );
+      // Any mutation invalidates the suggestion cache so the next open cannot
+      // show values that were just edited or deleted.
+      await refreshTextValues();
       if (mode === "create") {
         setPermitNumber("");
         setItems([emptyItem(), emptyItem()]);
-        // Persist project suggestions, date, sector. Project selection kept? project autocomplete suggestions persist - keep projectQuery/projectId.
         setTimeout(() => permitNumberRef.current?.focus(), 0);
       }
       onSaved?.(res.data);
@@ -167,118 +236,196 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
     }
   }
 
-  function onSubmit(e: FormEvent) { e.preventDefault(); void submit(); }
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    void submit();
+  }
 
   if (loadingRefs) return <div className="text-slate-600">جارٍ تحميل البيانات المرجعية...</div>;
 
   return (
-    <form onSubmit={onSubmit} onKeyDown={onFormKeyDown} className="space-y-4">
+    <form onSubmit={onSubmit} onKeyDown={onFormKeyDown} className="space-y-2">
       {error && <Alert type="error" message={`${errorType === "validation" ? "خطأ تحقق: " : "خطأ نظام/شبكة: "}${error}`} />}
       {success && <Alert type="success" message={success} />}
 
       <Card>
-        <CardBody>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            <Input label="رقم الإذن الورقي *" ref={permitNumberRef} value={permitNumber} onChange={(e) => setPermitNumber(e.target.value)} onKeyDown={onPermitNumberKeyDown} required />
-            <Input label="تاريخ الإذن *" type="date" value={permitDate} onChange={(e) => setPermitDate(e.target.value)} required />
+        <CardBody className="p-2 sm:p-3">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+            <Field label="رقم الإذن" required>
+              <input
+                ref={permitNumberRef}
+                value={permitNumber}
+                onChange={(e) => setPermitNumber(e.target.value)}
+                onKeyDown={onPermitNumberKeyDown}
+                className={inputCls}
+                placeholder="رقم الإذن"
+                required
+              />
+            </Field>
+            <Field label="التاريخ" required>
+              <input type="date" value={permitDate} onChange={(e) => setPermitDate(e.target.value)} className={inputCls} required />
+            </Field>
 
             <div className="relative" ref={projectBoxRef}>
-              <label className="block">
-                <span className="mb-1 block text-sm font-medium text-slate-700">المشروع *</span>
+              <Field label="المشروع" required>
                 <input
                   value={projectQuery}
-                  onChange={(e) => { setProjectQuery(e.target.value); setProjectId(""); setShowProjectSuggestions(true); }}
+                  onChange={(e) => {
+                    setProjectQuery(e.target.value);
+                    setProjectId("");
+                    setShowProjectSuggestions(true);
+                  }}
                   onFocus={() => setShowProjectSuggestions(true)}
-                  className="w-full rounded border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-slate-400"
-                  placeholder="ابحث عن مشروع..."
+                  className={inputCls}
+                  placeholder="اختر المشروع"
                   required
                 />
-              </label>
+              </Field>
               {showProjectSuggestions && filteredProjects.length > 0 && (
                 <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded border border-slate-200 bg-white shadow">
                   {filteredProjects.map((p) => (
-                    <button type="button" key={p.id} className="block w-full px-3 py-2 text-right text-sm hover:bg-slate-100"
-                      onClick={() => { setProjectId(p.id); setProjectQuery(p.name); setShowProjectSuggestions(false); }}>
+                    <button
+                      type="button"
+                      key={p.id}
+                      className="block w-full px-2 py-1.5 text-right text-sm hover:bg-slate-100"
+                      onClick={() => {
+                        setProjectId(p.id);
+                        setProjectQuery(p.name);
+                        setShowProjectSuggestions(false);
+                      }}
+                    >
                       {p.name}
                     </button>
                   ))}
                 </div>
               )}
-              {projectQuery && !projectId && <span className="mt-1 block text-xs text-amber-700">اختر مشروعًا من القائمة</span>}
+              {projectQuery && !projectId && <span className="mt-0.5 block text-[11px] text-amber-700">اختر مشروعًا من القائمة</span>}
             </div>
 
-            <Select label="القطاع" value={sectorId} onChange={(e) => setSectorId(e.target.value)}>
-              <option value="">— بدون قطاع —</option>
-              {(refs?.sectors ?? []).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </Select>
+            <Field label="القطاع">
+              <input
+                list="sector-options"
+                value={sectorText}
+                onChange={(e) => setSectorText(e.target.value)}
+                className={inputCls}
+                placeholder="اكتب القطاع"
+              />
+            </Field>
 
-            <Select label="جهة الطلب *" value={requestingEntityId} onChange={(e) => setRequestingEntityId(e.target.value)} required>
-              <option value="">اختر جهة الطلب</option>
-              {(refs?.entities ?? []).map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-            </Select>
+            <Field label="جهة الطلب" required>
+              <input
+                list="requesting-entity-options"
+                value={requestingEntityText}
+                onChange={(e) => setRequestingEntityText(e.target.value)}
+                className={inputCls}
+                placeholder="اكتب جهة الطلب"
+                required
+              />
+            </Field>
+
+            <Field label="ملاحظات">
+              <input value={notes} onChange={(e) => setNotes(e.target.value)} className={inputCls} placeholder="ملاحظات الإذن" />
+            </Field>
           </div>
 
-          <div className="mt-4">
-            <Textarea label="ملاحظات عامة (لا تُضمن في تنقل Tab)" value={notes} onChange={(e) => setNotes(e.target.value)} tabIndex={-1} rows={3} />
-          </div>
-        </CardBody>
-      </Card>
+          <datalist id="sector-options">
+            {textValues.sectors.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+          <datalist id="requesting-entity-options">
+            {textValues.requestingEntities.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
 
-      <Card>
-        <CardBody>
-          <div className="flex items-center justify-between mb-3 gap-3 flex-wrap">
-            <h2 className="text-lg font-semibold">أصناف الإذن</h2>
-            <Button type="button" variant="secondary" onClick={addItem}>إضافة صنف</Button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[900px]">
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-slate-600">
-                  <th className="py-2 px-1 text-right w-10">#</th>
-                  <th className="py-2 px-1 text-right">اسم الصنف *</th>
-                  <th className="py-2 px-1 text-right w-28">الكمية</th>
-                  <th className="py-2 px-1 text-right w-44">الوحدة</th>
-                  <th className="py-2 px-1 text-right w-56">ملاحظات (تُتخطى في Tab)</th>
-                  <th className="py-2 px-1 text-right w-24">إجراء</th>
+                <tr className="bg-slate-100 text-slate-700">
+                  <th className="w-10 border border-slate-300 px-2 py-1.5 text-center font-semibold">#</th>
+                  <th className="border border-slate-300 px-2 py-1.5 text-right font-semibold">اسم الصنف *</th>
+                  <th className="w-40 border border-slate-300 px-2 py-1.5 text-right font-semibold">الوحدة</th>
+                  <th className="w-28 border border-slate-300 px-2 py-1.5 text-right font-semibold">الكمية</th>
+                  <th className="w-56 border border-slate-300 px-2 py-1.5 text-right font-semibold">ملاحظات</th>
+                  <th className="w-20 border border-slate-300 px-2 py-1.5 text-center font-semibold">حذف</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((item, idx) => (
-                  <tr key={idx} className="border-b border-slate-100 align-top">
-                    <td className="py-2 px-1 text-slate-500">{idx + 1}</td>
-                    <td className="py-2 px-1">
-                      <input ref={idx === 0 ? firstItemRef : undefined} value={item.itemName} onChange={(e) => setItem(idx, { itemName: e.target.value })}
-                        className="w-full rounded border border-slate-300 px-2 py-1.5 outline-none focus:ring-2 focus:ring-slate-400" required />
+                  <tr key={idx} className="bg-white">
+                    <td className="border border-slate-300 px-2 py-0.5 text-center text-xs text-slate-500">{idx + 1}</td>
+                    <td className="border border-slate-300 p-0.5">
+                      <input
+                        ref={idx === 0 ? firstItemRef : undefined}
+                        value={item.itemName}
+                        onChange={(e) => setItem(idx, { itemName: e.target.value })}
+                        className={cellInputCls}
+                        placeholder="اسم الصنف"
+                      />
                     </td>
-                    <td className="py-2 px-1">
-                      <input type="number" step="any" min="0" value={item.quantity} onChange={(e) => setItem(idx, { quantity: e.target.value })}
-                        className="w-full rounded border border-slate-300 px-2 py-1.5 outline-none focus:ring-2 focus:ring-slate-400" />
-                    </td>
-                    <td className="py-2 px-1">
-                      <select value={item.unitId} onChange={(e) => setItem(idx, { unitId: e.target.value })}
-                        className="w-full rounded border border-slate-300 px-2 py-1.5 outline-none focus:ring-2 focus:ring-slate-400">
+                    <td className="border border-slate-300 p-0.5">
+                      <select
+                        value={item.unitId}
+                        onChange={(e) => setItem(idx, { unitId: e.target.value })}
+                        className={cellInputCls}
+                      >
                         <option value="">—</option>
-                        {(refs?.units ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                        {(refs?.units ?? []).map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
+                          </option>
+                        ))}
                       </select>
                     </td>
-                    <td className="py-2 px-1">
-                      <input tabIndex={-1} value={item.notes} onChange={(e) => setItem(idx, { notes: e.target.value })}
-                        className="w-full rounded border border-slate-300 px-2 py-1.5 outline-none focus:ring-2 focus:ring-slate-400" />
+                    <td className="border border-slate-300 p-0.5">
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={item.quantity}
+                        onChange={(e) => setItem(idx, { quantity: e.target.value })}
+                        className={cellInputCls}
+                        placeholder="الكمية"
+                      />
                     </td>
-                    <td className="py-2 px-1">
-                      <Button type="button" variant="ghost" onClick={() => removeItem(idx)} disabled={items.length <= 1}>حذف</Button>
+                    <td className="border border-slate-300 p-0.5">
+                      <input
+                        tabIndex={-1}
+                        value={item.notes}
+                        onChange={(e) => setItem(idx, { notes: e.target.value })}
+                        className={cellInputCls}
+                        placeholder="ملاحظات"
+                      />
+                    </td>
+                    <td className="border border-slate-300 p-0.5 text-center">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="px-2 py-1 text-xs text-red-700 hover:bg-red-50"
+                        onClick={() => removeItem(idx)}
+                        disabled={items.length <= 1}
+                      >
+                        حذف
+                      </Button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button type="submit" variant="success" disabled={saving} className="px-6">
+              {saving ? "جارٍ الحفظ..." : mode === "create" ? "حفظ" : "حفظ التعديلات"}
+            </Button>
+            <Button type="button" variant="success" onClick={addItem}>
+              + إضافة صنف
+            </Button>
+            <span className="text-xs text-slate-500">Shift+Enter للحفظ السريع</span>
+          </div>
         </CardBody>
       </Card>
-
-      <div className="flex gap-3 flex-wrap">
-        <Button type="submit" disabled={saving}>{saving ? "جارٍ الحفظ..." : mode === "create" ? "حفظ الإذن (Shift+Enter)" : "حفظ التعديلات"}</Button>
-      </div>
     </form>
   );
 }

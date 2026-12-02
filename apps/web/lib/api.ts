@@ -32,6 +32,8 @@ function normalizePermit(p: any) {
     project_id: p.project_id ?? p.projectId,
     sector_id: p.sector_id ?? p.sectorId,
     requesting_entity_id: p.requesting_entity_id ?? p.requestingEntityId,
+    sector_text: p.sector_text ?? p.sectorText ?? null,
+    requesting_entity_text: p.requesting_entity_text ?? p.requestingEntityText ?? null,
     created_at: p.created_at ?? p.createdAt,
     updated_at: p.updated_at ?? p.updatedAt,
     deleted_at: p.deleted_at ?? p.deletedAt,
@@ -74,6 +76,12 @@ async function desktopFetch<T>(path: string, init: RequestInit = {}): Promise<T>
     try { await serverFetch<any>(path, init); } catch {}
     await d.auth.clearSession();
     return { ok: true } as T;
+  }
+
+  // Free-text suggestion cache is a server-only endpoint; the local SQLite
+  // store has no equivalent and the UI degrades gracefully when offline.
+  if (path === "/api/permits/text-values" && method === "GET") {
+    return serverFetch<T>(path, init);
   }
 
   // Permits

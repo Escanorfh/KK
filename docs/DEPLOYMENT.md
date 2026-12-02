@@ -73,14 +73,14 @@ If web and API are on different origins/projects, set:
 - The temporary bootstrap credential is a one-time provisioning input, not a permanent default password. Remove or rotate it in the deployment environment after successful bootstrap.
 
 ## Desktop / Sync / Excel Deployment Notes
-- Run migrations `001_init_auth.sql`, `002_business_core.sql`, `003_sync.sql`, `004_imports.sql`, `005_hardening.sql`, and `006_password_change_required.sql` before enabling desktop sync and Excel endpoints.
+- Run migrations `001_init_auth.sql`, `002_business_core.sql`, `003_sync.sql`, `004_imports.sql`, `005_hardening.sql`, `006_password_change_required.sql`, and `007_text_fields.sql` before enabling desktop sync and Excel endpoints.
 - Electron desktop uses `DESKTOP_WEB_URL` (dev) / packaged app URL and `NEXT_PUBLIC_API_URL`/`DESKTOP_API_URL` for API base. No secrets should be placed in web public env vars.
 - `better-sqlite3` is a native module; target build/packaging environment must rebuild it for Electron as needed. ExcelJS is pure JS and needs no native rebuild.
 - Desktop login requires connectivity to obtain session token; after session is cached, local create/edit/delete and Excel import/export work offline and sync later.
 - Offline reference-data administration is not available; imported references must already exist in the local cache.
 
 ## Deployment Checklist (when ready)
-- [x] Isolated PostgreSQL migrations 001-006 verified
+- [x] Isolated PostgreSQL migrations 001-007 verified
 - [x] Read-only connection verifier implemented and dry-run locally
 - [ ] Wasmer connection verified from deployment environment with the read-only verifier
 - [ ] Env vars configured in Vercel

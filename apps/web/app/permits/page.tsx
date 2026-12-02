@@ -6,10 +6,11 @@ import { AppShell } from "@/components/AppShell";
 import { Card, CardBody, Button, Input, Select, Alert, Badge } from "@/components/ui";
 import { apiFetch, getErrorMessage } from "@/lib/api";
 import type { Permit, ReferenceData } from "@/lib/types";
+import { readCachedTextValues, writeCachedTextValues, clearCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
 
-interface Filters { q: string; projectId: string; sectorId: string; requestingEntityId: string; dateFrom: string; dateTo: string; }
+interface Filters { q: string; projectId: string; sectorText: string; requestingEntityText: string; dateFrom: string; dateTo: string; }
 
-const emptyFilters: Filters = { q: "", projectId: "", sectorId: "", requestingEntityId: "", dateFrom: "", dateTo: "" };
+const emptyFilters: Filters = { q: "", projectId: "", sectorText: "", requestingEntityText: "", dateFrom: "", dateTo: "" };
 
 export default function PermitsPage() {
   const router = useRouter();
@@ -18,16 +19,25 @@ export default function PermitsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
-  const [refs, setRefs] = useState<{ projects: ReferenceData[]; sectors: ReferenceData[]; entities: ReferenceData[] } | null>(null);
+  const [refs, setRefs] = useState<{ projects: ReferenceData[] } | null>(null);
+  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
   const [menu, setMenu] = useState<{ x: number; y: number; permit: Permit } | null>(null);
 
   const loadRefs = async () => {
-    const [projects, sectors, entities] = await Promise.all([
-      apiFetch<{ data: ReferenceData[] }>("/api/reference-data/projects"),
-      apiFetch<{ data: ReferenceData[] }>("/api/reference-data/sectors"),
-      apiFetch<{ data: ReferenceData[] }>("/api/reference-data/requesting-entities"),
-    ]);
-    setRefs({ projects: projects.data, sectors: sectors.data, entities: entities.data });
+    const projects = await apiFetch<{ data: ReferenceData[] }>("/api/reference-data/projects");
+    setRefs({ projects: projects.data });
+  };
+
+  const loadTextValues = async () => {
+    const cached = readCachedTextValues();
+    if (cached) { setTextValues(cached); return; }
+    try {
+      const res = await apiFetch<{ data: PermitTextValues }>("/api/permits/text-values");
+      setTextValues(res.data);
+      writeCachedTextValues(res.data);
+    } catch {
+      // Suggestions are optional.
+    }
   };
 
   const load = useCallback(async (f: Filters = filters) => {
@@ -36,8 +46,8 @@ export default function PermitsPage() {
       const params = new URLSearchParams();
       if (f.q) params.set("q", f.q);
       if (f.projectId) params.set("projectId", f.projectId);
-      if (f.sectorId) params.set("sectorId", f.sectorId);
-      if (f.requestingEntityId) params.set("requestingEntityId", f.requestingEntityId);
+      if (f.sectorText) params.set("sectorText", f.sectorText);
+      if (f.requestingEntityText) params.set("requestingEntityText", f.requestingEntityText);
       if (f.dateFrom) params.set("dateFrom", f.dateFrom);
       if (f.dateTo) params.set("dateTo", f.dateTo);
       const res = await apiFetch<{ data: Permit[]; total: number }>(`/api/permits?${params.toString()}`);
@@ -48,6 +58,7 @@ export default function PermitsPage() {
   }, [filters]);
 
   useEffect(() => { loadRefs().catch((e) => setError(getErrorMessage(e))); }, []);
+  useEffect(() => { void loadTextValues(); }, []);
   useEffect(() => { load(filters); }, []); // initial
 
   useEffect(() => {
@@ -68,7 +79,8 @@ export default function PermitsPage() {
     if (!confirm(`هل أنت متأكد من حذف الإذن رقم ${permit.permit_number}؟`)) return;
     try {
       await apiFetch(`/api/permits/${permit.id}`, { method: "DELETE" });
-      await load(filters);
+      clearCachedTextValues();
+      await Promise.all([load(filters), loadTextValues()]);
     } catch (err) { setError(getErrorMessage(err)); }
   }
 
@@ -103,14 +115,8 @@ export default function PermitsPage() {
               <option value="">الكل</option>
               {refs?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
-            <Select label="القطاع" value={filters.sectorId} onChange={(e) => onFilterChange("sectorId", e.target.value)}>
-              <option value="">الكل</option>
-              {refs?.sectors.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </Select>
-            <Select label="جهة الطلب" value={filters.requestingEntityId} onChange={(e) => onFilterChange("requestingEntityId", e.target.value)}>
-              <option value="">الكل</option>
-              {refs?.entities.map((en) => <option key={en.id} value={en.id}>{en.name}</option>)}
-            </Select>
+            <Input label="القطاع" list="permits-sector-options" value={filters.sectorText} onChange={(e) => onFilterChange("sectorText", e.target.value)} placeholder="الكل" />
+            <Input label="جهة الطلب" list="permits-entity-options" value={filters.requestingEntityText} onChange={(e) => onFilterChange("requestingEntityText", e.target.value)} placeholder="الكل" />
             <Input label="من تاريخ" type="date" value={filters.dateFrom} onChange={(e) => onFilterChange("dateFrom", e.target.value)} />
             <Input label="إلى تاريخ" type="date" value={filters.dateTo} onChange={(e) => onFilterChange("dateTo", e.target.value)} />
             <div className="md:col-span-3 xl:col-span-6 flex gap-2">
@@ -118,6 +124,12 @@ export default function PermitsPage() {
               <Button type="button" variant="secondary" onClick={resetFilters}>مسح الفلاتر</Button>
             </div>
           </form>
+          <datalist id="permits-sector-options">
+            {textValues.sectors.map((value) => <option key={value} value={value} />)}
+          </datalist>
+          <datalist id="permits-entity-options">
+            {textValues.requestingEntities.map((value) => <option key={value} value={value} />)}
+          </datalist>
         </CardBody>
       </Card>
 

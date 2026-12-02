@@ -29,19 +29,35 @@ export const permitItemSchema = z.object({
   notes: z.string().trim().max(1000, "الملاحظات طويلة جدًا").nullable().optional(),
 });
 
-export const createPermitSchema = z.object({
+// Free-text fields are the primary input for new clients. The legacy UUID
+// fields remain optional so older desktop clients keep working.
+const permitBaseSchema = z.object({
   permitNumber: z.string().trim().min(1, "رقم الإذن مطلوب").max(100, "رقم الإذن طويل جدًا"),
   permitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "تاريخ الإذن غير صالح"),
   projectId: z.string().uuid("المشروع غير صالح"),
   sectorId: z.string().uuid("القطاع غير صالح").nullable().optional(),
-  requestingEntityId: z.string().uuid("جهة الطالب غير صالحة"),
+  requestingEntityId: z.string().uuid("جهة الطالب غير صالحة").nullable().optional(),
+  sectorText: z.string().trim().max(200, "القطاع طويل جدًا").nullable().optional(),
+  requestingEntityText: z.string().trim().max(200, "جهة الطلب طويلة جدًا").nullable().optional(),
   notes: z.string().trim().max(2000, "الملاحظات طويلة جدًا").nullable().optional(),
   // Defensive transport cap only; the business rule remains "at least one item".
   items: z.array(permitItemSchema).min(1, "يجب إضافة صنف واحد على الأقل").max(1000, "عدد الأصناف كبير جدًا"),
 });
 
-export const updatePermitSchema = createPermitSchema.extend({
+function requireRequestingEntity(value: { requestingEntityId?: string | null; requestingEntityText?: string | null }) {
+  return Boolean(value.requestingEntityId || (value.requestingEntityText && value.requestingEntityText.length > 0));
+}
+
+export const createPermitSchema = permitBaseSchema.refine(requireRequestingEntity, {
+  message: "جهة الطلب مطلوبة",
+  path: ["requestingEntityText"],
+});
+
+export const updatePermitSchema = permitBaseSchema.extend({
   version: z.number().int().positive("إصدار السجل غير صالح"),
+}).refine(requireRequestingEntity, {
+  message: "جهة الطلب مطلوبة",
+  path: ["requestingEntityText"],
 });
 
 export type ReferenceDataCreateInput = z.infer<typeof referenceDataCreateSchema>;

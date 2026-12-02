@@ -18,11 +18,13 @@ expected_indexes(name) AS (
          ('idx_sync_idem_user_device'), ('idx_sync_idem_entity'),
          ('idx_import_operations_user_created'), ('idx_import_operations_status'),
          ('idx_permits_list_order'), ('idx_audit_logs_entity_created_at'),
-         ('idx_import_operations_created_at'), ('idx_users_password_change_required')
+         ('idx_import_operations_created_at'), ('idx_users_password_change_required'),
+         ('idx_permits_requesting_entity_text'), ('idx_permits_sector_text')
 ),
 expected_migrations(filename) AS (
   VALUES ('001_init_auth.sql'), ('002_business_core.sql'), ('003_sync.sql'),
-         ('004_imports.sql'), ('005_hardening.sql'), ('006_password_change_required.sql')
+         ('004_imports.sql'), ('005_hardening.sql'), ('006_password_change_required.sql'),
+         ('007_text_fields.sql')
 ),
 checks(check_name, status, detail) AS (
   SELECT
@@ -35,19 +37,19 @@ checks(check_name, status, detail) AS (
     'required_indexes',
     CASE WHEN (SELECT count(*) FROM expected_indexes i WHERE EXISTS (
                  SELECT 1 FROM pg_indexes pg
-                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name)) = 17
+                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name)) = 19
          THEN 'PASS' ELSE 'FAIL' END,
     'present=' || (SELECT count(*) FROM expected_indexes i WHERE EXISTS (
                  SELECT 1 FROM pg_indexes pg
-                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name))::text || '/17'
+                 WHERE pg.schemaname = 'public' AND pg.indexname = i.name))::text || '/19'
   UNION ALL
   SELECT
     'migration_state',
     CASE WHEN (SELECT count(*) FROM expected_migrations m WHERE EXISTS (
-                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename)) = 6
+                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename)) = 7
          THEN 'PASS' ELSE 'FAIL' END,
     'applied=' || (SELECT count(*) FROM expected_migrations m WHERE EXISTS (
-                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename))::text || '/6'
+                 SELECT 1 FROM schema_migrations s WHERE s.filename = m.filename))::text || '/7'
   UNION ALL
   SELECT
     'password_change_flag',
@@ -61,6 +63,23 @@ checks(check_name, status, detail) AS (
         AND column_default = 'false'
     ) THEN 'PASS' ELSE 'FAIL' END,
     'users.password_change_required: boolean NOT NULL DEFAULT FALSE'
+  UNION ALL
+  SELECT
+    'permit_text_fields',
+    CASE WHEN (
+      SELECT count(*) FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'disbursement_permits'
+        AND column_name IN ('requesting_entity_text', 'sector_text')
+        AND data_type = 'text'
+    ) = 2 AND EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'disbursement_permits'
+        AND column_name = 'requesting_entity_id'
+        AND is_nullable = 'YES'
+    ) THEN 'PASS' ELSE 'FAIL' END,
+    'requesting_entity_text/sector_text text columns, requesting_entity_id nullable'
   UNION ALL
   SELECT
     'foreign_keys',

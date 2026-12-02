@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card, CardBody, Button, Input, Select, Alert, Badge } from "@/components/ui";
 import { apiFetch, apiDownload, getErrorMessage, isDesktop } from "@/lib/api";
+import { readCachedTextValues, writeCachedTextValues, clearCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
 
 type RowError = { rowNumber: number; field?: string; message: string };
 type ValidPermit = {
@@ -29,8 +30,9 @@ export default function ImportPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [exportFilters, setExportFilters] = useState({ dateFrom: "", dateTo: "", projectId: "", sectorId: "", requestingEntityId: "" });
-  const [refs, setRefs] = useState<{ projects: any[]; sectors: any[]; entities: any[] }>({ projects: [], sectors: [], entities: [] });
+  const [exportFilters, setExportFilters] = useState({ dateFrom: "", dateTo: "", projectId: "", sectorText: "", requestingEntityText: "" });
+  const [refs, setRefs] = useState<{ projects: any[] }>({ projects: [] });
+  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
 
   async function loadHistory() {
     setHistoryLoading(true);
@@ -42,16 +44,22 @@ export default function ImportPage() {
 
   async function loadRefs() {
     try {
-      const [p, s, e] = await Promise.all([
-        apiFetch<any>("/api/reference-data/projects"),
-        apiFetch<any>("/api/reference-data/sectors"),
-        apiFetch<any>("/api/reference-data/requesting-entities"),
-      ]);
-      setRefs({ projects: p.data ?? [], sectors: s.data ?? [], entities: e.data ?? [] });
+      const p = await apiFetch<any>("/api/reference-data/projects");
+      setRefs({ projects: p.data ?? [] });
     } catch {}
   }
 
-  useEffect(() => { void loadHistory(); void loadRefs(); }, []);
+  async function loadTextValues() {
+    const cached = readCachedTextValues();
+    if (cached) { setTextValues(cached); return; }
+    try {
+      const res = await apiFetch<{ data: PermitTextValues }>("/api/permits/text-values");
+      setTextValues(res.data);
+      writeCachedTextValues(res.data);
+    } catch {}
+  }
+
+  useEffect(() => { void loadHistory(); void loadRefs(); void loadTextValues(); }, []);
 
   async function downloadTemplate() {
     setError(null);
@@ -89,7 +97,8 @@ export default function ImportPage() {
       setResult(res.data);
       setPreview(null);
       setFile(null);
-      await loadHistory();
+      clearCachedTextValues();
+      await Promise.all([loadHistory(), loadTextValues()]);
       if (res.data.status === "committed") setInfo(`تم الاستيراد بنجاح. عدد الأذونات المقبولة: ${res.data.acceptedPermitCount}. الصفوف المرفوضة: ${res.data.rejectedRowCount}.`);
       if (res.data.status === "cancelled") setInfo("تم إلغاء عملية الاستيراد ولم يتم حفظ أي بيانات.");
       if (res.data.status === "failed") setError("فشل الاستيراد: لا توجد صفوف صالحة.");
@@ -104,8 +113,8 @@ export default function ImportPage() {
       if (exportFilters.dateFrom) params.set("dateFrom", exportFilters.dateFrom);
       if (exportFilters.dateTo) params.set("dateTo", exportFilters.dateTo);
       if (exportFilters.projectId) params.set("projectId", exportFilters.projectId);
-      if (exportFilters.sectorId) params.set("sectorId", exportFilters.sectorId);
-      if (exportFilters.requestingEntityId) params.set("requestingEntityId", exportFilters.requestingEntityId);
+      if (exportFilters.sectorText) params.set("sectorText", exportFilters.sectorText);
+      if (exportFilters.requestingEntityText) params.set("requestingEntityText", exportFilters.requestingEntityText);
       await apiDownload(`/api/excel/export/permits?${params.toString()}`);
     } catch (e) { setError(getErrorMessage(e)); }
   }
@@ -132,9 +141,15 @@ export default function ImportPage() {
               <Input label="من تاريخ" type="date" value={exportFilters.dateFrom} onChange={(e) => setExportFilters({ ...exportFilters, dateFrom: e.target.value })} />
               <Input label="إلى تاريخ" type="date" value={exportFilters.dateTo} onChange={(e) => setExportFilters({ ...exportFilters, dateTo: e.target.value })} />
               <Select label="المشروع" value={exportFilters.projectId} onChange={(e) => setExportFilters({ ...exportFilters, projectId: e.target.value })}><option value="">الكل</option>{refs.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
-              <Select label="القطاع" value={exportFilters.sectorId} onChange={(e) => setExportFilters({ ...exportFilters, sectorId: e.target.value })}><option value="">الكل</option>{refs.sectors.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-              <Select label="جهة الطالب" value={exportFilters.requestingEntityId} onChange={(e) => setExportFilters({ ...exportFilters, requestingEntityId: e.target.value })}><option value="">الكل</option>{refs.entities.map((en: any) => <option key={en.id} value={en.id}>{en.name}</option>)}</Select>
+              <Input label="القطاع" list="export-sector-options" value={exportFilters.sectorText} onChange={(e) => setExportFilters({ ...exportFilters, sectorText: e.target.value })} placeholder="الكل" />
+              <Input label="جهة الطالب" list="export-entity-options" value={exportFilters.requestingEntityText} onChange={(e) => setExportFilters({ ...exportFilters, requestingEntityText: e.target.value })} placeholder="الكل" />
             </div>
+            <datalist id="export-sector-options">
+              {textValues.sectors.map((value) => <option key={value} value={value} />)}
+            </datalist>
+            <datalist id="export-entity-options">
+              {textValues.requestingEntities.map((value) => <option key={value} value={value} />)}
+            </datalist>
             <div className="mt-3"><Button variant="secondary" onClick={() => void doExport()}>تصدير Excel</Button></div>
           </CardBody>
         </Card>

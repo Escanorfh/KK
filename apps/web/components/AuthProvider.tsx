@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { clearCachedTextValues } from "@/lib/text-cache";
 import type { AuthResponse, User } from "@/lib/types";
 import { useRouter, usePathname } from "next/navigation";
 
@@ -55,6 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
       body: JSON.stringify({ username, password }),
     });
+    clearCachedTextValues();
     setUser(res.user);
     router.push(res.user.password_change_required ? "/change-password" : "/dashboard");
   };
@@ -70,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch {}
+    clearCachedTextValues();
     setUser(null);
     router.push("/login");
   };

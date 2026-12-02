@@ -6,6 +6,8 @@ export interface ReportFilters {
   projectId?: string;
   sectorId?: string;
   requestingEntityId?: string;
+  sectorText?: string;
+  requestingEntityText?: string;
   creatorId?: string;
 }
 
@@ -18,6 +20,14 @@ function buildWhere(filters: ReportFilters, userId: string) {
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
   if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
   if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
+  if (filters.sectorText) {
+    params.push(`%${filters.sectorText}%`);
+    where.push(`COALESCE(p.sector_text, (SELECT s.name FROM sectors s WHERE s.id = p.sector_id)) ILIKE $${params.length}`);
+  }
+  if (filters.requestingEntityText) {
+    params.push(`%${filters.requestingEntityText}%`);
+    where.push(`COALESCE(p.requesting_entity_text, (SELECT re.name FROM requesting_entities re WHERE re.id = p.requesting_entity_id)) ILIKE $${params.length}`);
+  }
   if (filters.creatorId) { params.push(filters.creatorId); where.push(`p.created_by_user_id = $${params.length}`); }
   return { whereSql: `WHERE ${where.join(" AND ")}`, params };
 }
@@ -40,22 +50,26 @@ export async function getPermitReports(filters: ReportFilters, userId: string) {
   );
 
   const bySector = await query<any>(
-    `SELECT COALESCE(s.id::text, 'none') AS id, COALESCE(s.name, 'بدون قطاع') AS name, COUNT(*)::int AS permit_count
+    `SELECT COALESCE(p.sector_text, s.name, 'بدون قطاع') AS id,
+            COALESCE(p.sector_text, s.name, 'بدون قطاع') AS name,
+            COUNT(*)::int AS permit_count
      FROM disbursement_permits p
      LEFT JOIN sectors s ON s.id = p.sector_id
      ${whereSql}
-     GROUP BY s.id, s.name
+     GROUP BY COALESCE(p.sector_text, s.name, 'بدون قطاع')
      ORDER BY permit_count DESC, name ASC`,
     params
   );
 
   const byEntity = await query<any>(
-    `SELECT re.id, re.name, COUNT(*)::int AS permit_count
+    `SELECT COALESCE(p.requesting_entity_text, re.name, 'غير محدد') AS id,
+            COALESCE(p.requesting_entity_text, re.name, 'غير محدد') AS name,
+            COUNT(*)::int AS permit_count
      FROM disbursement_permits p
-     JOIN requesting_entities re ON re.id = p.requesting_entity_id
+     LEFT JOIN requesting_entities re ON re.id = p.requesting_entity_id
      ${whereSql}
-     GROUP BY re.id, re.name
-     ORDER BY permit_count DESC, re.name ASC`,
+     GROUP BY COALESCE(p.requesting_entity_text, re.name, 'غير محدد')
+     ORDER BY permit_count DESC, name ASC`,
     params
   );
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Card, CardBody, Button, Input, Select, Alert } from "@/components/ui";
 import { apiFetch, apiDownload, getErrorMessage, isDesktop } from "@/lib/api";
+import { readCachedTextValues, writeCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
 
 type Row = { id?: string; name?: string; item_name?: string; unit_name?: string; period?: string; permit_count?: number; occurrence_count?: number; total_quantity?: number; item_count?: number };
 type Report = {
@@ -20,7 +21,7 @@ type Report = {
   isLocal?: boolean;
 };
 
-const emptyFilters = { dateFrom: "", dateTo: "", projectId: "", sectorId: "", requestingEntityId: "", creatorId: "" };
+const emptyFilters = { dateFrom: "", dateTo: "", projectId: "", sectorText: "", requestingEntityText: "", creatorId: "" };
 
 function CountTable({ title, rows, countKey = "permit_count" }: { title: string; rows: Row[]; countKey?: "permit_count" | "occurrence_count" | "item_count" | "total_quantity" }) {
   return (
@@ -50,17 +51,26 @@ export default function ReportsPage() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [refs, setRefs] = useState<{ projects: any[]; sectors: any[]; entities: any[]; users: any[] }>({ projects: [], sectors: [], entities: [], users: [] });
+  const [refs, setRefs] = useState<{ projects: any[]; users: any[] }>({ projects: [], users: [] });
+  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
 
   async function loadRefs() {
     try {
-      const [p, s, e, u] = await Promise.all([
+      const [p, u] = await Promise.all([
         apiFetch<any>("/api/reference-data/projects"),
-        apiFetch<any>("/api/reference-data/sectors"),
-        apiFetch<any>("/api/reference-data/requesting-entities"),
         apiFetch<any>("/api/users").catch(() => ({ data: [] })),
       ]);
-      setRefs({ projects: p.data ?? [], sectors: s.data ?? [], entities: e.data ?? [], users: u.data ?? [] });
+      setRefs({ projects: p.data ?? [], users: u.data ?? [] });
+    } catch {}
+  }
+
+  async function loadTextValues() {
+    const cached = readCachedTextValues();
+    if (cached) { setTextValues(cached); return; }
+    try {
+      const res = await apiFetch<{ data: PermitTextValues }>("/api/permits/text-values");
+      setTextValues(res.data);
+      writeCachedTextValues(res.data);
     } catch {}
   }
 
@@ -75,7 +85,7 @@ export default function ReportsPage() {
     finally { setLoading(false); }
   }
 
-  useEffect(() => { void loadRefs(); void load(emptyFilters); }, []);
+  useEffect(() => { void loadRefs(); void loadTextValues(); void load(emptyFilters); }, []);
 
   function submit(e: React.FormEvent) { e.preventDefault(); void load(filters); }
   function reset() { setFilters(emptyFilters); void load(emptyFilters); }
@@ -87,8 +97,8 @@ export default function ReportsPage() {
       if (filters.dateFrom) params.set("dateFrom", filters.dateFrom);
       if (filters.dateTo) params.set("dateTo", filters.dateTo);
       if (filters.projectId) params.set("projectId", filters.projectId);
-      if (filters.sectorId) params.set("sectorId", filters.sectorId);
-      if (filters.requestingEntityId) params.set("requestingEntityId", filters.requestingEntityId);
+      if (filters.sectorText) params.set("sectorText", filters.sectorText);
+      if (filters.requestingEntityText) params.set("requestingEntityText", filters.requestingEntityText);
       await apiDownload(`/api/excel/export/permits?${params.toString()}`);
     } catch (err) { setError(getErrorMessage(err)); }
   }
@@ -104,8 +114,8 @@ export default function ReportsPage() {
             <Input label="من تاريخ" type="date" value={filters.dateFrom} onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })} />
             <Input label="إلى تاريخ" type="date" value={filters.dateTo} onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })} />
             <Select label="المشروع" value={filters.projectId} onChange={(e) => setFilters({ ...filters, projectId: e.target.value })}><option value="">الكل</option>{refs.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
-            <Select label="القطاع" value={filters.sectorId} onChange={(e) => setFilters({ ...filters, sectorId: e.target.value })}><option value="">الكل</option>{refs.sectors.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-            <Select label="جهة الطالب" value={filters.requestingEntityId} onChange={(e) => setFilters({ ...filters, requestingEntityId: e.target.value })}><option value="">الكل</option>{refs.entities.map((en) => <option key={en.id} value={en.id}>{en.name}</option>)}</Select>
+            <Input label="القطاع" list="report-sector-options" value={filters.sectorText} onChange={(e) => setFilters({ ...filters, sectorText: e.target.value })} placeholder="الكل" />
+            <Input label="جهة الطالب" list="report-entity-options" value={filters.requestingEntityText} onChange={(e) => setFilters({ ...filters, requestingEntityText: e.target.value })} placeholder="الكل" />
             <Select label="المنشئ" value={filters.creatorId} onChange={(e) => setFilters({ ...filters, creatorId: e.target.value })}><option value="">الكل</option>{refs.users.map((u) => <option key={u.id} value={u.id}>{u.display_name}</option>)}</Select>
             <div className="md:col-span-3 xl:col-span-6 flex gap-2 flex-wrap">
               <Button type="submit" disabled={loading}>{loading ? "جارٍ الحساب..." : "تطبيق الفلاتر"}</Button>
@@ -113,6 +123,12 @@ export default function ReportsPage() {
               <Button type="button" variant="secondary" onClick={() => void exportReport()}>تصدير البيانات المفلترة</Button>
             </div>
           </form>
+          <datalist id="report-sector-options">
+            {textValues.sectors.map((value) => <option key={value} value={value} />)}
+          </datalist>
+          <datalist id="report-entity-options">
+            {textValues.requestingEntities.map((value) => <option key={value} value={value} />)}
+          </datalist>
         </CardBody>
       </Card>
 

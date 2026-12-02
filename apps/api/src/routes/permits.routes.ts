@@ -10,6 +10,7 @@ import {
   softDeletePermit,
 } from "../repositories/permit.repository";
 import { listAuditLogs } from "../repositories/audit.repository";
+import { getPermitTextValues } from "../services/permit-text-cache";
 
 export const permitsRouter = Router();
 permitsRouter.use("/api/permits", requireAuth);
@@ -47,6 +48,8 @@ permitsRouter.get("/api/permits", async (req, res, next) => {
       projectId: z.string().uuid().optional(),
       sectorId: z.string().uuid().optional(),
       requestingEntityId: z.string().uuid().optional(),
+      sectorText: z.string().trim().max(200).optional(),
+      requestingEntityText: z.string().trim().max(200).optional(),
       dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       limit: z.coerce.number().int().min(1).max(200).optional(),
@@ -57,6 +60,13 @@ permitsRouter.get("/api/permits", async (req, res, next) => {
     }
     const result = await listPermits(q.data, req.auth!.user.id);
     res.json({ data: result.rows, total: result.total, limit: q.data.limit ?? 50, offset: q.data.offset ?? 0 });
+  } catch (err) { next(err); }
+});
+
+permitsRouter.get("/api/permits/text-values", async (req, res, next) => {
+  try {
+    const values = await getPermitTextValues(req.auth!.user.id);
+    res.json({ data: values });
   } catch (err) { next(err); }
 });
 

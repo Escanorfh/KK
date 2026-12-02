@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@disbursement/shared": ["packages/shared/src/index.ts"],
+      "@disbursement/shared/*": ["packages/shared/src/*"],
+      "@disbursement/validation": ["packages/validation/src/index.ts"],
+      "@disbursement/validation/*": ["packages/validation/src/*"],
+      "@disbursement/database": ["packages/database/src/index.ts"],
+      "@disbursement/database/*": ["packages/database/src/*"],
+      "@disbursement/contracts": ["packages/contracts/src/index.ts"],
+      "@disbursement/contracts/*": ["packages/contracts/src/*"]
+    }
+  }
+}

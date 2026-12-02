@@ -2,6 +2,7 @@ import { withTransaction, query } from "@disbursement/database";
 import type { PoolClient } from "@disbursement/database";
 import { createPermitSchema } from "@disbursement/validation";
 import { writeAuditLogWithClient } from "./audit.repository";
+import { invalidatePermitTextValues } from "../services/permit-text-cache";
 
 export interface SyncOpInput {
   operationId: string;
@@ -88,15 +89,19 @@ async function putIdem(client: PoolClient, claimId: string, status: IdemRow["sta
 async function getPermitDetail(client: PoolClient, permitId: string, userId?: string) {
   const res = await client.query<any>(
     `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.project_id, p.sector_id,
-            p.requesting_entity_id, p.notes, p.created_by_user_id, p.updated_by_user_id,
+            p.requesting_entity_id, p.sector_text, p.requesting_entity_text, p.notes,
+            p.created_by_user_id, p.updated_by_user_id,
             p.created_by_device_id, p.updated_by_device_id, p.version, p.deleted_at, p.deleted_by_user_id,
             p.created_at, p.updated_at, p.sync_seq,
-            pr.name AS project_name, s.name AS sector_name, re.name AS requesting_entity_name, u.display_name AS creator_display_name,
+            pr.name AS project_name,
+            COALESCE(p.sector_text, s.name) AS sector_name,
+            COALESCE(p.requesting_entity_text, re.name) AS requesting_entity_name,
+            u.display_name AS creator_display_name,
             (SELECT COUNT(*)::int FROM disbursement_items di WHERE di.permit_id=p.id) AS item_count
      FROM disbursement_permits p
      JOIN projects pr ON pr.id=p.project_id
      LEFT JOIN sectors s ON s.id=p.sector_id
-     JOIN requesting_entities re ON re.id=p.requesting_entity_id
+     LEFT JOIN requesting_entities re ON re.id=p.requesting_entity_id
      JOIN users u ON u.id=p.created_by_user_id
      WHERE p.id=$1 ${userId ? "AND p.created_by_user_id=$2" : ""}`,
     userId ? [permitId, userId] : [permitId],
@@ -143,10 +148,11 @@ async function applyCreate(client: PoolClient, op: SyncOpInput, claimId: string)
 
   await client.query(
     `INSERT INTO disbursement_permits
-      (id, permit_number, permit_date, project_id, sector_id, requesting_entity_id, notes,
+      (id, permit_number, permit_date, project_id, sector_id, requesting_entity_id,
+       sector_text, requesting_entity_text, notes,
        created_by_user_id, updated_by_user_id, created_by_device_id, updated_by_device_id, version)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,$9,$9,1)`,
-    [op.entityId, p.permitNumber, p.permitDate, p.projectId, p.sectorId ?? null, p.requestingEntityId, p.notes ?? null, op.userId, op.deviceId],
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11,$11,1)`,
+    [op.entityId, p.permitNumber, p.permitDate, p.projectId, p.sectorId ?? null, p.requestingEntityId ?? null, p.sectorText ?? null, p.requestingEntityText ?? null, p.notes ?? null, op.userId, op.deviceId],
   );
   await insertItems(client, op.entityId, p.items ?? []);
   const detail = await getPermitDetail(client, op.entityId);
@@ -186,10 +192,11 @@ async function applyUpdate(client: PoolClient, op: SyncOpInput, claimId: string)
   }
   const before = await getPermitDetail(client, op.entityId);
   await client.query(
-    `UPDATE disbursement_permits SET permit_number=$2, permit_date=$3, project_id=$4, sector_id=$5, requesting_entity_id=$6, notes=$7,
-       updated_by_user_id=$8, updated_by_device_id=$9, version=version+1, updated_at=NOW()
-     WHERE id=$1 AND version=$10`,
-    [op.entityId, p.permitNumber, p.permitDate, p.projectId, p.sectorId ?? null, p.requestingEntityId, p.notes ?? null, op.userId, op.deviceId, baseVersion],
+    `UPDATE disbursement_permits SET permit_number=$2, permit_date=$3, project_id=$4, sector_id=$5, requesting_entity_id=$6,
+       sector_text=$7, requesting_entity_text=$8, notes=$9,
+       updated_by_user_id=$10, updated_by_device_id=$11, version=version+1, updated_at=NOW()
+     WHERE id=$1 AND version=$12`,
+    [op.entityId, p.permitNumber, p.permitDate, p.projectId, p.sectorId ?? null, p.requestingEntityId ?? null, p.sectorText ?? null, p.requestingEntityText ?? null, p.notes ?? null, op.userId, op.deviceId, baseVersion],
   );
   await client.query(`DELETE FROM disbursement_items WHERE permit_id=$1`, [op.entityId]);
   await insertItems(client, op.entityId, p.items ?? []);
@@ -248,7 +255,7 @@ function isPermanentPgError(err: any): boolean {
 }
 
 export async function applySyncOperation(op: SyncOpInput): Promise<SyncOpResult> {
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     const claim = await claimIdem(client, op);
     if (!claim.claimed) {
       // Concurrent/duplicate replay: return exactly what the claim owner stored.
@@ -284,6 +291,8 @@ export async function applySyncOperation(op: SyncOpInput): Promise<SyncOpResult>
       throw err;
     }
   });
+  if (result.status === "succeeded") invalidatePermitTextValues(op.userId);
+  return result;
 }
 
 export interface SyncFeedScope {
@@ -359,7 +368,8 @@ export async function listChangesSince(cursor: number, limit: number, scope: Syn
   if (permitIds.length) {
     const pres = await query<any>(
       `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.project_id, p.sector_id,
-              p.requesting_entity_id, p.notes, p.created_by_user_id, p.updated_by_user_id,
+              p.requesting_entity_id, p.sector_text, p.requesting_entity_text, p.notes,
+              p.created_by_user_id, p.updated_by_user_id,
               p.created_by_device_id, p.updated_by_device_id, p.version, p.deleted_at, p.deleted_by_user_id,
               p.created_at, p.updated_at, p.sync_seq::text AS sync_seq
        FROM disbursement_permits p WHERE p.id = ANY($1::uuid[])`,

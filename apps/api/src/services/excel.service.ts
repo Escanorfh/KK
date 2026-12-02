@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import crypto from "node:crypto";
 import { query, withTransaction } from "@disbursement/database";
 import { writeAuditLogWithClient } from "../repositories/audit.repository";
+import { invalidatePermitTextValues } from "./permit-text-cache";
 
 export const TEMPLATE_VERSION = "v1";
 export const TEMPLATE_SHEET = "بيانات_الأصناف";
@@ -416,9 +417,11 @@ export async function commitImport(buffer: Buffer, fileName: string, operationId
     for (const p of preview.validPermits) {
       const permitRes = await client.query(
         `INSERT INTO disbursement_permits
-          (permit_number, permit_date, project_id, sector_id, requesting_entity_id, notes, created_by_user_id, updated_by_user_id, created_by_device_id, updated_by_device_id, version)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,1) RETURNING id`,
-        [p.permitNumber, p.permitDate, p.projectId, p.sectorId, p.requestingEntityId, p.notes, userId, deviceId ?? null]
+          (permit_number, permit_date, project_id, sector_id, requesting_entity_id,
+           sector_text, requesting_entity_text, notes,
+           created_by_user_id, updated_by_user_id, created_by_device_id, updated_by_device_id, version)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10,1) RETURNING id`,
+        [p.permitNumber, p.permitDate, p.projectId, p.sectorId, p.requestingEntityId, p.sectorName, p.requestingEntityName, p.notes, userId, deviceId ?? null]
       );
       const permitId = permitRes.rows[0].id as string;
       for (let i = 0; i < p.items.length; i++) {
@@ -437,6 +440,7 @@ export async function commitImport(buffer: Buffer, fileName: string, operationId
     await writeAuditLogWithClient(client, { userId, deviceId: deviceId ?? null, action: "import.committed", entityType: "import_operation", entityId: operationId, metadata: { operationId, fileName, totalRows: preview.totalRows, validPermitCount: preview.validPermitCount, invalidRowCount: preview.invalidRowCount, acceptedPermitCount: preview.validPermits.length, createdPermitIds } });
   });
 
+  invalidatePermitTextValues(userId);
   return { operationId, status: "committed", totalRows: preview.totalRows, validPermitCount: preview.validPermitCount, invalidRowCount: preview.invalidRowCount, acceptedPermitCount: preview.validPermits.length, rejectedRowCount: preview.invalidRowCount, errors: preview.errors, createdPermitIds };
 }
 
@@ -472,6 +476,8 @@ export interface ExportFilters {
   projectId?: string;
   sectorId?: string;
   requestingEntityId?: string;
+  sectorText?: string;
+  requestingEntityText?: string;
   dateFrom?: string;
   dateTo?: string;
   permitIds?: string[];
@@ -486,6 +492,14 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
   if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
   if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
+  if (filters.sectorText) {
+    params.push(`%${filters.sectorText}%`);
+    where.push(`COALESCE(p.sector_text, (SELECT s.name FROM sectors s WHERE s.id = p.sector_id)) ILIKE $${params.length}`);
+  }
+  if (filters.requestingEntityText) {
+    params.push(`%${filters.requestingEntityText}%`);
+    where.push(`COALESCE(p.requesting_entity_text, (SELECT re.name FROM requesting_entities re WHERE re.id = p.requesting_entity_id)) ILIKE $${params.length}`);
+  }
   if (filters.dateFrom) { params.push(filters.dateFrom); where.push(`p.permit_date >= $${params.length}`); }
   if (filters.dateTo) { params.push(filters.dateTo); where.push(`p.permit_date <= $${params.length}`); }
   if (filters.permitIds && filters.permitIds.length) { params.push(filters.permitIds); where.push(`p.id = ANY($${params.length}::uuid[])`); }
@@ -493,13 +507,15 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
   const res = await query<any>(
     `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.notes,
             p.created_at, p.updated_at, p.version,
-            pr.name AS project_name, s.name AS sector_name, re.name AS requesting_entity_name,
+            pr.name AS project_name,
+            COALESCE(p.sector_text, s.name) AS sector_name,
+            COALESCE(p.requesting_entity_text, re.name) AS requesting_entity_name,
             u.display_name AS creator_display_name,
             i.line_number, i.item_name, i.quantity::float AS quantity, un.name AS unit_name, i.unit_text, i.notes AS item_notes
      FROM disbursement_permits p
      JOIN projects pr ON pr.id = p.project_id
      LEFT JOIN sectors s ON s.id = p.sector_id
-     JOIN requesting_entities re ON re.id = p.requesting_entity_id
+     LEFT JOIN requesting_entities re ON re.id = p.requesting_entity_id
      JOIN users u ON u.id = p.created_by_user_id
      LEFT JOIN disbursement_items i ON i.permit_id = p.id
      LEFT JOIN units un ON un.id = i.unit_id

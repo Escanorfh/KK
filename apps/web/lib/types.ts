@@ -29,7 +29,9 @@ export interface Permit {
   permit_date: string;
   project_id: string;
   sector_id: string | null;
-  requesting_entity_id: string;
+  requesting_entity_id: string | null;
+  sector_text: string | null;
+  requesting_entity_text: string | null;
   notes: string | null;
   created_by_user_id: string;
   updated_by_user_id: string;

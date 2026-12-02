@@ -14,6 +14,8 @@ reportsRouter.get("/api/reports/permits", async (req, res, next) => {
       projectId: z.string().uuid().optional(),
       sectorId: z.string().uuid().optional(),
       requestingEntityId: z.string().uuid().optional(),
+      sectorText: z.string().trim().max(200).optional(),
+      requestingEntityText: z.string().trim().max(200).optional(),
       creatorId: z.string().uuid().optional(),
     }).safeParse(req.query);
     if (!q.success) {

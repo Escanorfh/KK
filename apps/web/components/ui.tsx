@@ -9,11 +9,12 @@ export function CardBody({ children, className = "" }: { children: React.ReactNo
   return <div className={`p-4 sm:p-6 ${className}`}>{children}</div>;
 }
 
-export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary"|"secondary"|"danger"|"ghost" }>(
+export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary"|"secondary"|"success"|"danger"|"ghost" }>(
   ({ className = "", variant = "primary", ...props }, ref) => {
     const styles = {
       primary: "bg-slate-800 text-white hover:bg-slate-700 disabled:bg-slate-400",
       secondary: "bg-white text-slate-800 border border-slate-300 hover:bg-slate-50 disabled:opacity-50",
+      success: "bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-300",
       danger: "bg-red-700 text-white hover:bg-red-600 disabled:bg-red-300",
       ghost: "text-slate-700 hover:bg-slate-100 disabled:opacity-50",
     }[variant];

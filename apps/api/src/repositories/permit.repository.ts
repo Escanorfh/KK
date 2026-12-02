@@ -1,6 +1,7 @@
 import { query, withTransaction } from "@disbursement/database";
 import type { PoolClient } from "@disbursement/database";
 import { writeAuditLogWithClient } from "./audit.repository";
+import { invalidatePermitTextValues } from "../services/permit-text-cache";
 
 export interface PermitItemRow {
   id: string;
@@ -21,7 +22,9 @@ export interface PermitRow {
   permit_date: string;
   project_id: string;
   sector_id: string | null;
-  requesting_entity_id: string;
+  requesting_entity_id: string | null;
+  sector_text: string | null;
+  requesting_entity_text: string | null;
   notes: string | null;
   created_by_user_id: string;
   updated_by_user_id: string;
@@ -51,7 +54,9 @@ export interface CreatePermitInput {
   permitDate: string;
   projectId: string;
   sectorId?: string | null;
-  requestingEntityId: string;
+  requestingEntityId?: string | null;
+  sectorText?: string | null;
+  requestingEntityText?: string | null;
   notes?: string | null;
   items: Array<{
     itemName: string;
@@ -101,18 +106,19 @@ async function getPermitItems(client: PoolClient | null, permitId: string): Prom
 
 const DETAIL_SELECT = `
   SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.project_id, p.sector_id,
-         p.requesting_entity_id, p.notes, p.created_by_user_id, p.updated_by_user_id,
+         p.requesting_entity_id, p.sector_text, p.requesting_entity_text, p.notes,
+         p.created_by_user_id, p.updated_by_user_id,
          p.created_by_device_id, p.updated_by_device_id, p.version, p.deleted_at, p.deleted_by_user_id,
          p.created_at, p.updated_at,
          pr.name AS project_name,
-         s.name AS sector_name,
-         re.name AS requesting_entity_name,
+         COALESCE(p.sector_text, s.name) AS sector_name,
+         COALESCE(p.requesting_entity_text, re.name) AS requesting_entity_name,
          u.display_name AS creator_display_name,
          (SELECT COUNT(*)::int FROM disbursement_items di WHERE di.permit_id = p.id) AS item_count
   FROM disbursement_permits p
   JOIN projects pr ON pr.id = p.project_id
   LEFT JOIN sectors s ON s.id = p.sector_id
-  JOIN requesting_entities re ON re.id = p.requesting_entity_id
+  LEFT JOIN requesting_entities re ON re.id = p.requesting_entity_id
   JOIN users u ON u.id = p.created_by_user_id
 `;
 
@@ -124,6 +130,8 @@ function permitSnapshot(detail: PermitDetail) {
     projectId: detail.project_id,
     sectorId: detail.sector_id,
     requestingEntityId: detail.requesting_entity_id,
+    sectorText: detail.sector_text,
+    requestingEntityText: detail.requesting_entity_text,
     notes: detail.notes,
     version: detail.version,
     deletedAt: detail.deleted_at,
@@ -139,19 +147,22 @@ function permitSnapshot(detail: PermitDetail) {
 }
 
 export async function createPermit(input: CreatePermitInput): Promise<PermitDetail> {
-  return withTransaction(async (client) => {
+  const detail = await withTransaction(async (client) => {
     const permitRes = await client.query<PermitRow>(
       `INSERT INTO disbursement_permits
-        (permit_number, permit_date, project_id, sector_id, requesting_entity_id, notes,
+        (permit_number, permit_date, project_id, sector_id, requesting_entity_id,
+         sector_text, requesting_entity_text, notes,
          created_by_user_id, updated_by_user_id, created_by_device_id, updated_by_device_id, version)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$8,1)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10,1)
        RETURNING *`,
       [
         input.permitNumber,
         input.permitDate,
         input.projectId,
         input.sectorId ?? null,
-        input.requestingEntityId,
+        input.requestingEntityId ?? null,
+        input.sectorText ?? null,
+        input.requestingEntityText ?? null,
         input.notes ?? null,
         input.userId,
         input.deviceId ?? null,
@@ -174,6 +185,8 @@ export async function createPermit(input: CreatePermitInput): Promise<PermitDeta
 
     return detail;
   });
+  invalidatePermitTextValues(input.userId);
+  return detail;
 }
 
 export async function getPermitDetailById(id: string, userId: string): Promise<PermitDetail | null> {
@@ -204,6 +217,8 @@ export interface PermitListFilters {
   projectId?: string;
   sectorId?: string;
   requestingEntityId?: string;
+  sectorText?: string;
+  requestingEntityText?: string;
   dateFrom?: string;
   dateTo?: string;
   includeDeleted?: boolean;
@@ -219,11 +234,13 @@ export async function listPermits(filters: PermitListFilters, userId: string): P
   if (filters.permitNumber) { params.push(`%${filters.permitNumber}%`); where.push(`p.permit_number ILIKE $${params.length}`); }
   if (filters.q) {
     params.push(`%${filters.q}%`);
-    where.push(`(p.permit_number ILIKE $${params.length} OR pr.name ILIKE $${params.length} OR re.name ILIKE $${params.length})`);
+    where.push(`(p.permit_number ILIKE $${params.length} OR pr.name ILIKE $${params.length} OR COALESCE(p.requesting_entity_text, re.name) ILIKE $${params.length} OR COALESCE(p.sector_text, s.name) ILIKE $${params.length})`);
   }
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
   if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
   if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
+  if (filters.sectorText) { params.push(`%${filters.sectorText}%`); where.push(`COALESCE(p.sector_text, s.name) ILIKE $${params.length}`); }
+  if (filters.requestingEntityText) { params.push(`%${filters.requestingEntityText}%`); where.push(`COALESCE(p.requesting_entity_text, re.name) ILIKE $${params.length}`); }
   if (filters.dateFrom) { params.push(filters.dateFrom); where.push(`p.permit_date >= $${params.length}`); }
   if (filters.dateTo) { params.push(filters.dateTo); where.push(`p.permit_date <= $${params.length}`); }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -235,7 +252,7 @@ export async function listPermits(filters: PermitListFilters, userId: string): P
      FROM disbursement_permits p
      JOIN projects pr ON pr.id = p.project_id
      LEFT JOIN sectors s ON s.id = p.sector_id
-     JOIN requesting_entities re ON re.id = p.requesting_entity_id
+     LEFT JOIN requesting_entities re ON re.id = p.requesting_entity_id
      ${whereSql}`,
     params,
   );
@@ -253,7 +270,7 @@ export type UpdatePermitResult =
   | { ok: false; reason: "not_found" | "conflict"; current?: PermitDetail };
 
 export async function updatePermit(id: string, input: UpdatePermitInput): Promise<UpdatePermitResult> {
-  return withTransaction(async (client) => {
+  const result = await withTransaction<UpdatePermitResult>(async (client) => {
     const currentRes = await client.query<PermitRow>(
       `SELECT * FROM disbursement_permits WHERE id = $1 AND created_by_user_id = $2 AND deleted_at IS NULL FOR UPDATE`,
       [id, input.userId],
@@ -274,12 +291,14 @@ export async function updatePermit(id: string, input: UpdatePermitInput): Promis
          project_id = $4,
          sector_id = $5,
          requesting_entity_id = $6,
-         notes = $7,
-         updated_by_user_id = $8,
-         updated_by_device_id = $9,
+         sector_text = $7,
+         requesting_entity_text = $8,
+         notes = $9,
+         updated_by_user_id = $10,
+         updated_by_device_id = $11,
          version = version + 1,
          updated_at = NOW()
-       WHERE id = $1 AND created_by_user_id = $8 AND version = $10
+       WHERE id = $1 AND created_by_user_id = $10 AND version = $12
        RETURNING *`,
       [
         id,
@@ -287,7 +306,9 @@ export async function updatePermit(id: string, input: UpdatePermitInput): Promis
         input.permitDate,
         input.projectId,
         input.sectorId ?? null,
-        input.requestingEntityId,
+        input.requestingEntityId ?? null,
+        input.sectorText ?? null,
+        input.requestingEntityText ?? null,
         input.notes ?? null,
         input.userId,
         input.deviceId ?? null,
@@ -319,10 +340,12 @@ export async function updatePermit(id: string, input: UpdatePermitInput): Promis
 
     return { ok: true, permit: detail };
   });
+  if (result.ok) invalidatePermitTextValues(input.userId);
+  return result;
 }
 
 export async function softDeletePermit(id: string, userId: string, deviceId?: string | null): Promise<PermitDetail | null> {
-  return withTransaction(async (client) => {
+  const detail = await withTransaction(async (client) => {
     const before = await getPermitDetailByIdWithClient(client, id, userId);
     if (!before) return null;
     const res = await client.query<PermitRow>(
@@ -353,6 +376,8 @@ export async function softDeletePermit(id: string, userId: string, deviceId?: st
 
     return detail;
   });
+  if (detail) invalidatePermitTextValues(userId);
+  return detail;
 }
 
 export async function getPermitByIdRaw(id: string): Promise<PermitRow | null> {
