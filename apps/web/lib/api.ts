@@ -210,7 +210,19 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
     return { __blob: blob, __fileName: parseFileName(res.headers.get("content-disposition")) } as T;
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data: any = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new ApiError(
+      res.status,
+      "INVALID_JSON",
+      res.status >= 500
+        ? "الخادم أعاد رسالة خطأ غير صالحة. أعد المحاولة أو تحقق من الاتصال."
+        : "استجابة غير صالحة من الخادم. حاول مرة أخرى.",
+      text.slice(0, 300)
+    );
+  }
   if (!res.ok) {
     const err = data?.error;
     throw new ApiError(res.status, err?.code ?? "UNKNOWN_ERROR", err?.message ?? "حدث خطأ غير متوقع", err?.details);
