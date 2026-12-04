@@ -88,7 +88,7 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
                     unitText: i.unit_text ?? "",
                     notes: i.notes ?? "",
         }))
-      : [emptyItem(), emptyItem()],
+      : [emptyItem()],
   );
 
   const permitNumberRef = useRef<HTMLInputElement>(null);
@@ -120,41 +120,23 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
     }
   }, [initialPermit, requestingEntitySession, requestingEntityDefault]);
 
-  // Dynamic item rows: when focusing the second row, auto-create a third row.
-  // Maintain exactly one final empty row for the next item.
+  // Dynamic item rows: when the last row has content, append a new empty row
+  // so the user can keep adding items without a fixed row count.
   useEffect(() => {
-    if (items.length >= 2 && firstItemRef.current) {
-      // Check if we're currently focused on the second row
-      const secondInput = document.activeElement;
-      if (secondInput && secondInput.closest('tr')?.rowIndex === 1) {
-        // Create third row if not exists, maintaining one empty row at end
-        setItems((prev) => {
-          if (prev.length === 2) {
-            return [...prev, emptyItem()];
-          }
-          return prev;
-        });
-      }
-    }
-  }, [items, firstItemRef]);
-
-  function addItem() {
     setItems((prev) => {
-      // Always maintain exactly 2 data rows + 1 empty row at end.
-      // If currently 2 data rows, add one more (making 3 = 2 data + 1 empty).
-      // If currently 3 (2 data + 1 empty), replace the empty with fresh empty.
-      if (prev.length === 2) {
+      const last = prev[prev.length - 1];
+      if (last && !isBlankItem(last)) {
         return [...prev, emptyItem()];
-      }
-      // If 3 or more, reset to 2 data + 1 empty
-      if (prev.length >= 3) {
-        return [emptyItem(), emptyItem(), emptyItem()];
       }
       return prev;
     });
+  }, [items]);
+
+  function addItem() {
+    setItems((prev) => [...prev, emptyItem()]);
   }
   function removeItem(idx: number) {
-    setItems((prev) => (prev.length <= 2 ? prev : prev.filter((_, i) => i !== idx)));
+    setItems((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== idx)));
   }
 
   function setItem(idx: number, patch: Partial<ItemRow>) {
@@ -169,9 +151,11 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
   }
 
   function onFormKeyDown(e: KeyboardEvent<HTMLFormElement>) {
-    if (e.key === "Enter" && e.shiftKey) {
+    if (e.key === "Enter") {
       e.preventDefault();
-      void submit();
+      if (e.shiftKey) {
+        void submit();
+      }
     }
   }
 
@@ -254,7 +238,7 @@ export function PermitForm({ mode, initialPermit, onSaved }: Props) {
       await refreshTextValues();
       if (mode === "create") {
         setPermitNumber("");
-        setItems([emptyItem(), emptyItem()]);
+        setItems([emptyItem()]);
         setTimeout(() => permitNumberRef.current?.focus(), 0);
       }
       onSaved?.(res.data);
