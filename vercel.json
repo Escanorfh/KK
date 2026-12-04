@@ -4,7 +4,7 @@
     "api": {
       "root": "apps/api",
       "framework": "express",
-      "buildCommand": "cd ../.. && rm -rf packages/shared/dist packages/contracts/dist packages/validation/dist packages/database/dist apps/api/dist && npm run build:api:vercel",
+      "buildCommand": "cd ../.. && find . -name '*.tsbuildinfo' -delete && rm -rf packages/shared/dist packages/contracts/dist packages/validation/dist packages/database/dist apps/api/dist && npm run build:api:vercel",
       "entrypoint": "src/vercel-app.js"
     },
     "web": {
