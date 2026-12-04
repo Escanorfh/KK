@@ -4,7 +4,8 @@
     "api": {
       "root": "apps/api",
       "framework": "express",
-      "buildCommand": "cd ../.. && npm run build:api:vercel"
+      "buildCommand": "cd ../.. && npm run build:api:vercel",
+      "entrypoint": "dist/src/app.js"
     },
     "web": {
       "root": "apps/web",
