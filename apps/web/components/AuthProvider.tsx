@@ -36,18 +36,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { refresh(); }, [refresh]);
 
+  // Route only after the initial /api/auth/me resolves. Redirecting while
+  // `loading` is true (user === null on first render) bounces protected pages
+  // to /login before the session is known, which loses the page on refresh.
   useEffect(() => {
     if (loading) return;
-    if (!user && pathname !== "/login") {
+
+    if (user) {
+      if (pathname === "/login") {
+        router.replace(user.password_change_required ? "/change-password" : "/dashboard");
+        return;
+      }
+      if (user.password_change_required && pathname !== "/change-password") {
+        router.replace("/change-password");
+      }
+      return;
+    }
+
+    if (pathname !== "/login" && pathname !== "/change-password") {
       router.replace("/login");
-      return;
-    }
-    if (user && pathname === "/login") {
-      router.replace(user.password_change_required ? "/change-password" : "/dashboard");
-      return;
-    }
-    if (user?.password_change_required && pathname !== "/change-password") {
-      router.replace("/change-password");
     }
   }, [loading, user, pathname, router]);
 

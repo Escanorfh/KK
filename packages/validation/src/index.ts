@@ -23,6 +23,8 @@ export const referenceDataUpdateSchema = z.object({
 
 export const permitItemSchema = z.object({
   itemName: z.string().trim().min(1, "اسم الصنف مطلوب").max(300, "اسم الصنف طويل جدًا"),
+  itemCode: z.string().trim().max(100, "كود الصنف طويل جدًا").nullable().optional(),
+  equipmentCode: z.string().trim().max(100, "كود المعدة طويل جدًا").nullable().optional(),
   quantity: z.number().nonnegative("الكمية يجب أن تكون صفرًا أو أكثر").nullable().optional(),
   unitId: z.string().uuid("معرّف الوحدة غير صالح").nullable().optional(),
   unitText: z.string().trim().max(100, "اسم الوحدة طويل جدًا").nullable().optional(),
@@ -34,7 +36,8 @@ export const permitItemSchema = z.object({
 const permitBaseSchema = z.object({
   permitNumber: z.string().trim().min(1, "رقم الإذن مطلوب").max(100, "رقم الإذن طويل جدًا"),
   permitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "تاريخ الإذن غير صالح"),
-  projectId: z.string().uuid("المشروع غير صالح"),
+  projectId: z.string().uuid("المشروع غير صالح").nullable().optional(),
+  projectText: z.string().trim().max(200, "اسم المشروع طويل جدًا").nullable().optional(),
   sectorId: z.string().uuid("القطاع غير صالح").nullable().optional(),
   requestingEntityId: z.string().uuid("جهة الطالب غير صالحة").nullable().optional(),
   sectorText: z.string().trim().max(200, "القطاع طويل جدًا").nullable().optional(),
@@ -44,17 +47,27 @@ const permitBaseSchema = z.object({
   items: z.array(permitItemSchema).min(1, "يجب إضافة صنف واحد على الأقل").max(1000, "عدد الأصناف كبير جدًا"),
 });
 
+function requireProject(value: { projectId?: string | null; projectText?: string | null }) {
+  return Boolean(value.projectId || (value.projectText && value.projectText.length > 0));
+}
+
 function requireRequestingEntity(value: { requestingEntityId?: string | null; requestingEntityText?: string | null }) {
   return Boolean(value.requestingEntityId || (value.requestingEntityText && value.requestingEntityText.length > 0));
 }
 
-export const createPermitSchema = permitBaseSchema.refine(requireRequestingEntity, {
+export const createPermitSchema = permitBaseSchema.refine(requireProject, {
+  message: "المشروع مطلوب",
+  path: ["projectText"],
+}).refine(requireRequestingEntity, {
   message: "جهة الطلب مطلوبة",
   path: ["requestingEntityText"],
 });
 
 export const updatePermitSchema = permitBaseSchema.extend({
   version: z.number().int().positive("إصدار السجل غير صالح"),
+}).refine(requireProject, {
+  message: "المشروع مطلوب",
+  path: ["projectText"],
 }).refine(requireRequestingEntity, {
   message: "جهة الطلب مطلوبة",
   path: ["requestingEntityText"],

@@ -4,6 +4,7 @@ export interface ReportFilters {
   dateFrom?: string;
   dateTo?: string;
   projectId?: string;
+  projectText?: string;
   sectorId?: string;
   requestingEntityId?: string;
   sectorText?: string;
@@ -18,6 +19,7 @@ function buildWhere(filters: ReportFilters, userId: string) {
   if (filters.dateFrom) { params.push(filters.dateFrom); where.push(`p.permit_date >= $${params.length}`); }
   if (filters.dateTo) { params.push(filters.dateTo); where.push(`p.permit_date <= $${params.length}`); }
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
+  if (filters.projectText) { params.push(`%${filters.projectText}%`); where.push(`COALESCE(p.project_text, (SELECT pr.name FROM projects pr WHERE pr.id = p.project_id)) ILIKE $${params.length}`); }
   if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
   if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
   if (filters.sectorText) {
@@ -40,12 +42,14 @@ export async function getPermitReports(filters: ReportFilters, userId: string) {
   );
 
   const byProject = await query<any>(
-    `SELECT pr.id, pr.name, COUNT(*)::int AS permit_count
+    `SELECT COALESCE(p.project_text, pr.name) AS id,
+            COALESCE(p.project_text, pr.name) AS name,
+            COUNT(*)::int AS permit_count
      FROM disbursement_permits p
-     JOIN projects pr ON pr.id = p.project_id
+     LEFT JOIN projects pr ON pr.id = p.project_id
      ${whereSql}
-     GROUP BY pr.id, pr.name
-     ORDER BY permit_count DESC, pr.name ASC`,
+     GROUP BY COALESCE(p.project_text, pr.name)
+     ORDER BY permit_count DESC, name ASC`,
     params
   );
 
@@ -84,15 +88,19 @@ export async function getPermitReports(filters: ReportFilters, userId: string) {
     params
   );
 
-  // Aggregate quantities only by same unit (unit_id). Items without unit or with free-text only are excluded from unit totals.
+  // Aggregate quantities by the unit text the user entered, falling back to the
+  // legacy reference name for older rows.
   const qtyByUnit = await query<any>(
-    `SELECT u.id AS unit_id, u.name AS unit_name, SUM(COALESCE(i.quantity,0))::float AS total_quantity, COUNT(*)::int AS item_count
+    `SELECT COALESCE(i.unit_text, u.name) AS unit_id,
+            COALESCE(i.unit_text, u.name) AS unit_name,
+            SUM(COALESCE(i.quantity,0))::float AS total_quantity,
+            COUNT(*)::int AS item_count
      FROM disbursement_items i
      JOIN disbursement_permits p ON p.id = i.permit_id
-     JOIN units u ON u.id = i.unit_id
-     ${whereSql} AND i.quantity IS NOT NULL
-     GROUP BY u.id, u.name
-     ORDER BY total_quantity DESC, u.name ASC`,
+     LEFT JOIN units u ON u.id = i.unit_id
+     ${whereSql} AND i.quantity IS NOT NULL AND COALESCE(i.unit_text, u.name) IS NOT NULL
+     GROUP BY COALESCE(i.unit_text, u.name)
+     ORDER BY total_quantity DESC, unit_name ASC`,
     params
   );
 
@@ -127,7 +135,7 @@ export async function getPermitReports(filters: ReportFilters, userId: string) {
     dailyCounts: daily.rows.reverse(),
     monthlyCounts: monthly.rows.reverse(),
     notes: [
-      "إجماليات الكميات تُحسب فقط للأصناف المرتبطة بوحدة مرجعية موحدة وبها كمية رقمية.",
+      "إجماليات الكميات تُحسب بشكلها النصي المستخدم للأصناف (الوحدة) وبها كمية رقمية.",
       "لا يتم دمج الكميات عبر وحدات مختلفة.",
     ],
   };

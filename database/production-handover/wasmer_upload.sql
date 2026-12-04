@@ -419,6 +419,24 @@ CREATE INDEX IF NOT EXISTS idx_permits_requesting_entity_text
 CREATE INDEX IF NOT EXISTS idx_permits_sector_text
   ON disbursement_permits (sector_text);
 
+-- ===== 008_project_text.sql =====
+-- Phase 8: Free-text project name on permits.
+ALTER TABLE disbursement_permits
+  ADD COLUMN IF NOT EXISTS project_text TEXT NULL;
+
+ALTER TABLE disbursement_permits
+  ALTER COLUMN project_id DROP NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_permits_project_text
+  ON disbursement_permits (project_text);
+
+-- ===== 009_item_equipment_codes.sql =====
+ALTER TABLE disbursement_items ADD COLUMN IF NOT EXISTS item_code text;
+ALTER TABLE disbursement_items ADD COLUMN IF NOT EXISTS equipment_code text;
+
+CREATE INDEX IF NOT EXISTS idx_items_item_code ON disbursement_items(item_code);
+CREATE INDEX IF NOT EXISTS idx_items_equipment_code ON disbursement_items(equipment_code);
+
 -- ===== Record incremental migration filenames so the runner will skip them =====
 INSERT INTO schema_migrations (filename) VALUES
   ('001_init_auth.sql'),
@@ -427,6 +445,8 @@ INSERT INTO schema_migrations (filename) VALUES
   ('004_imports.sql'),
   ('005_hardening.sql'),
   ('006_password_change_required.sql'),
-  ('007_text_fields.sql')
+  ('007_text_fields.sql'),
+  ('008_project_text.sql'),
+  ('009_item_equipment_codes.sql')
 ON CONFLICT (filename) DO NOTHING;
 

@@ -3,7 +3,10 @@ import { z } from "zod";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   API_PORT: z.coerce.number().int().positive().default(4000),
-  CORS_ORIGIN: z.string().default("http://localhost:3000"),
+  // Comma-separated allowed origins. Dev accepts both local web ports used by
+  // this repo (`npm run dev` = 3000, `next start -p 3001` = 3001); production
+  // must set the exact deployed origin(s) in CORS_ORIGIN.
+  CORS_ORIGIN: z.string().default("http://localhost:3000,http://localhost:3001"),
   DATABASE_URL: z.string().min(1).optional(),
   DATABASE_SSL: z.enum(["true", "false"]).default("false"),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(5),

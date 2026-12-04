@@ -12,9 +12,10 @@ reportsRouter.get("/api/reports/permits", async (req, res, next) => {
       dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       projectId: z.string().uuid().optional(),
+      projectText: z.string().trim().max(200).optional(),
       sectorId: z.string().uuid().optional(),
-      requestingEntityId: z.string().uuid().optional(),
       sectorText: z.string().trim().max(200).optional(),
+      requestingEntityId: z.string().uuid().optional(),
       requestingEntityText: z.string().trim().max(200).optional(),
       creatorId: z.string().uuid().optional(),
     }).safeParse(req.query);

@@ -46,6 +46,7 @@ permitsRouter.get("/api/permits", async (req, res, next) => {
       q: z.string().optional(),
       permitNumber: z.string().optional(),
       projectId: z.string().uuid().optional(),
+      projectText: z.string().trim().max(200).optional(),
       sectorId: z.string().uuid().optional(),
       requestingEntityId: z.string().uuid().optional(),
       sectorText: z.string().trim().max(200).optional(),
@@ -54,11 +55,13 @@ permitsRouter.get("/api/permits", async (req, res, next) => {
       dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       limit: z.coerce.number().int().min(1).max(200).optional(),
       offset: z.coerce.number().int().min(0).optional(),
+      includeItems: z.enum(["true", "false"]).optional(),
     }).safeParse(req.query);
     if (!q.success) {
       return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معلمات البحث غير صالحة", details: q.error.flatten() } });
     }
-    const result = await listPermits(q.data, req.auth!.user.id);
+    const { includeItems, ...filters } = q.data;
+    const result = await listPermits({ ...filters, includeItems: includeItems === "true" }, req.auth!.user.id);
     res.json({ data: result.rows, total: result.total, limit: q.data.limit ?? 50, offset: q.data.offset ?? 0 });
   } catch (err) { next(err); }
 });

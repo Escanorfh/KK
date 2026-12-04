@@ -32,7 +32,7 @@ export default function ImportPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [exportFilters, setExportFilters] = useState({ dateFrom: "", dateTo: "", projectId: "", sectorText: "", requestingEntityText: "" });
   const [refs, setRefs] = useState<{ projects: any[] }>({ projects: [] });
-  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
+  const [textValues, setTextValues] = useState<PermitTextValues>({ projects: [], requestingEntities: [], sectors: [], itemNames: [], itemCodes: [], equipmentCodes: [], units: [], itemNotes: [], permitNotes: [] });
 
   async function loadHistory() {
     setHistoryLoading(true);

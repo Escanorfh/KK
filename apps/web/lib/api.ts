@@ -34,6 +34,7 @@ function normalizePermit(p: any) {
     requesting_entity_id: p.requesting_entity_id ?? p.requestingEntityId,
     sector_text: p.sector_text ?? p.sectorText ?? null,
     requesting_entity_text: p.requesting_entity_text ?? p.requestingEntityText ?? null,
+    project_text: p.project_text ?? p.projectText ?? null,
     created_at: p.created_at ?? p.createdAt,
     updated_at: p.updated_at ?? p.updatedAt,
     deleted_at: p.deleted_at ?? p.deletedAt,

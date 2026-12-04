@@ -8,9 +8,50 @@ import { apiFetch, getErrorMessage } from "@/lib/api";
 import type { Permit, ReferenceData } from "@/lib/types";
 import { readCachedTextValues, writeCachedTextValues, clearCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
 
-interface Filters { q: string; projectId: string; sectorText: string; requestingEntityText: string; dateFrom: string; dateTo: string; }
+interface Filters {
+  q: string;
+  projectId: string;
+  sectorText: string;
+  requestingEntityText: string;
+  dateFrom: string;
+  dateTo: string;
+  itemName: string;
+  itemCode: string;
+  equipmentCode: string;
+  unit: string;
+  quantityFrom: string;
+  quantityTo: string;
+}
 
-const emptyFilters: Filters = { q: "", projectId: "", sectorText: "", requestingEntityText: "", dateFrom: "", dateTo: "" };
+const emptyFilters: Filters = {
+  q: "",
+  projectId: "",
+  sectorText: "",
+  requestingEntityText: "",
+  dateFrom: "",
+  dateTo: "",
+  itemName: "",
+  itemCode: "",
+  equipmentCode: "",
+  unit: "",
+  quantityFrom: "",
+  quantityTo: "",
+};
+
+interface ItemDisplayRow {
+  key: string;
+  permitId: string;
+  permitNumber: string;
+  permitDate: string;
+  project: string;
+  sector: string;
+  entity: string;
+  itemName: string;
+  itemCode: string;
+  equipmentCode: string;
+  quantity: number | null;
+  unit: string;
+}
 
 export default function PermitsPage() {
   const router = useRouter();
@@ -20,8 +61,9 @@ export default function PermitsPage() {
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [refs, setRefs] = useState<{ projects: ReferenceData[] } | null>(null);
-  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
+  const [textValues, setTextValues] = useState<PermitTextValues>({ projects: [], requestingEntities: [], sectors: [], itemNames: [], itemCodes: [], equipmentCodes: [], units: [], itemNotes: [], permitNotes: [] });
   const [menu, setMenu] = useState<{ x: number; y: number; permit: Permit } | null>(null);
+  const [view, setView] = useState<"permits" | "items">("items");
 
   const loadRefs = async () => {
     const projects = await apiFetch<{ data: ReferenceData[] }>("/api/reference-data/projects");
@@ -50,6 +92,7 @@ export default function PermitsPage() {
       if (f.requestingEntityText) params.set("requestingEntityText", f.requestingEntityText);
       if (f.dateFrom) params.set("dateFrom", f.dateFrom);
       if (f.dateTo) params.set("dateTo", f.dateTo);
+      params.set("includeItems", "true");
       const res = await apiFetch<{ data: Permit[]; total: number }>(`/api/permits?${params.toString()}`);
       setRows(res.data);
       setTotal(res.total);
@@ -103,6 +146,53 @@ export default function PermitsPage() {
     return <Badge tone={item.tone}>{item.label}</Badge>;
   }
 
+  const itemRows: ItemDisplayRow[] = rows.flatMap((p) => {
+    const items = p.items ?? [];
+    if (items.length === 0) {
+      return [{
+        key: `${p.id}:empty`,
+        permitId: p.id,
+        permitNumber: p.permit_number,
+        permitDate: p.permit_date,
+        project: p.project_name,
+        sector: p.sector_name ?? p.sector_text ?? "—",
+        entity: p.requesting_entity_name,
+        itemName: "—",
+        itemCode: "—",
+        equipmentCode: "—",
+        quantity: null,
+        unit: "—",
+      }];
+    }
+    return items.map((it, idx) => ({
+      key: `${p.id}:${it.id ?? it.line_number ?? idx}`,
+      permitId: p.id,
+      permitNumber: p.permit_number,
+      permitDate: p.permit_date,
+      project: p.project_name,
+      sector: p.sector_name ?? p.sector_text ?? "—",
+      entity: p.requesting_entity_name,
+      itemName: it.item_name,
+      itemCode: it.item_code ?? "—",
+      equipmentCode: it.equipment_code ?? "—",
+      quantity: it.quantity,
+      unit: it.unit_text ?? "—",
+    }));
+  });
+
+  const filteredItemRows = itemRows.filter((r) => {
+    if (filters.itemName.trim() && !r.itemName.toLowerCase().includes(filters.itemName.trim().toLowerCase())) return false;
+    if (filters.itemCode.trim() && !(r.itemCode !== "—" && r.itemCode.toLowerCase().includes(filters.itemCode.trim().toLowerCase()))) return false;
+    if (filters.equipmentCode.trim() && !(r.equipmentCode !== "—" && r.equipmentCode.toLowerCase().includes(filters.equipmentCode.trim().toLowerCase()))) return false;
+    if (filters.unit.trim() && !(r.unit !== "—" && r.unit.toLowerCase().includes(filters.unit.trim().toLowerCase()))) return false;
+    const min = filters.quantityFrom.trim() === "" ? null : Number(filters.quantityFrom);
+    const max = filters.quantityTo.trim() === "" ? null : Number(filters.quantityTo);
+    if ((min !== null && Number.isNaN(min)) || (max !== null && Number.isNaN(max))) return false;
+    if (min !== null && (r.quantity === null || r.quantity < min)) return false;
+    if (max !== null && (r.quantity === null || r.quantity > max)) return false;
+    return true;
+  });
+
   return (
     <AppShell title="عرض بيانات الأذونات" actions={<Button onClick={() => router.push("/permits/new")}>إذن جديد</Button>}>
       {error && <div className="mb-4"><Alert type="error" message={error} /></div>}
@@ -119,6 +209,12 @@ export default function PermitsPage() {
             <Input label="جهة الطلب" list="permits-entity-options" value={filters.requestingEntityText} onChange={(e) => onFilterChange("requestingEntityText", e.target.value)} placeholder="الكل" />
             <Input label="من تاريخ" type="date" value={filters.dateFrom} onChange={(e) => onFilterChange("dateFrom", e.target.value)} />
             <Input label="إلى تاريخ" type="date" value={filters.dateTo} onChange={(e) => onFilterChange("dateTo", e.target.value)} />
+            <Input label="اسم الصنف" value={filters.itemName} onChange={(e) => onFilterChange("itemName", e.target.value)} placeholder="جميع الأصناف" />
+            <Input label="كود الصنف" value={filters.itemCode} onChange={(e) => onFilterChange("itemCode", e.target.value)} placeholder="جميع أكواد الأصناف" />
+            <Input label="كود المعدة" value={filters.equipmentCode} onChange={(e) => onFilterChange("equipmentCode", e.target.value)} placeholder="جميع أكواد المعدات" />
+            <Input label="الوحدة" value={filters.unit} onChange={(e) => onFilterChange("unit", e.target.value)} placeholder="جميع الوحدات" />
+            <Input label="الكمية من" type="number" min="0" step="any" value={filters.quantityFrom} onChange={(e) => onFilterChange("quantityFrom", e.target.value)} placeholder="0" />
+            <Input label="الكمية إلى" type="number" min="0" step="any" value={filters.quantityTo} onChange={(e) => onFilterChange("quantityTo", e.target.value)} placeholder="غير محدود" />
             <div className="md:col-span-3 xl:col-span-6 flex gap-2">
               <Button type="submit">بحث</Button>
               <Button type="button" variant="secondary" onClick={resetFilters}>مسح الفلاتر</Button>
@@ -135,8 +231,61 @@ export default function PermitsPage() {
 
       <Card>
         <CardBody>
-          <div className="mb-3 text-sm text-slate-600">النتائج: {total}</div>
-          {loading ? <div className="text-slate-600">جارٍ التحميل...</div> : rows.length === 0 ? <div className="text-slate-600">لا توجد أذونات مطابقة.</div> : (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm text-slate-600">
+              {view === "items" ? `الأصناف: ${filteredItemRows.length} • الأذون: ${rows.length}` : `النتائج: ${total}`}
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" variant={view === "items" ? "primary" : "secondary"} onClick={() => setView("items")}>الأصناف</Button>
+              <Button type="button" variant={view === "permits" ? "primary" : "secondary"} onClick={() => setView("permits")}>الأذون</Button>
+            </div>
+          </div>
+          {loading ? <div className="text-slate-600">جارٍ التحميل...</div> : rows.length === 0 ? <div className="text-slate-600">لا توجد أذونات مطابقة.</div> : view === "items" ? (
+            filteredItemRows.length === 0 ? (
+              <div className="text-slate-600">
+                {itemRows.length === 0 ? "لا توجد أصناف في الأذون المطلوبة." : "لا توجد أصناف تطابق الفلاتر."}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm min-w-[1400px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-600">
+                      <th className="text-right py-2 px-2">رقم الإذن</th>
+                      <th className="text-right py-2 px-2">التاريخ</th>
+                      <th className="text-right py-2 px-2">المشروع</th>
+                      <th className="text-right py-2 px-2">القطاع</th>
+                      <th className="text-right py-2 px-2">جهة الطلب</th>
+                      <th className="text-right py-2 px-2">اسم الصنف</th>
+                      <th className="text-right py-2 px-2">كود الصنف</th>
+                      <th className="text-right py-2 px-2">كود المعدة</th>
+                      <th className="text-right py-2 px-2">الكمية</th>
+                      <th className="text-right py-2 px-2">الوحدة</th>
+                      <th className="text-right py-2 px-2">إجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredItemRows.map((r) => (
+                      <tr key={r.key} className="border-b border-slate-100 hover:bg-slate-50">
+                        <td className="py-2 px-2 font-medium">{r.permitNumber}</td>
+                        <td className="py-2 px-2">{r.permitDate}</td>
+                        <td className="py-2 px-2">{r.project}</td>
+                        <td className="py-2 px-2">{r.sector}</td>
+                        <td className="py-2 px-2">{r.entity}</td>
+                        <td className="py-2 px-2">{r.itemName}</td>
+                        <td className="py-2 px-2">{r.itemCode}</td>
+                        <td className="py-2 px-2">{r.equipmentCode}</td>
+                        <td className="py-2 px-2 text-left">{r.quantity ?? "—"}</td>
+                        <td className="py-2 px-2">{r.unit}</td>
+                        <td className="py-2 px-2">
+                          <Button variant="ghost" onClick={() => router.push(`/permits/${r.permitId}/edit`)}>تعديل</Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[1000px]">
                 <thead>

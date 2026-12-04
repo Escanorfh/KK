@@ -91,6 +91,7 @@ excelRouter.get("/api/excel/export/permits", async (req, res, next) => {
   try {
     const q = z.object({
       projectId: z.string().uuid().optional(),
+      projectText: z.string().trim().max(200).optional(),
       sectorId: z.string().uuid().optional(),
       requestingEntityId: z.string().uuid().optional(),
       sectorText: z.string().trim().max(200).optional(),

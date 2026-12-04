@@ -16,6 +16,8 @@ export interface ReferenceData {
 export interface PermitItem {
   id?: string;
   item_name: string;
+  item_code?: string | null;
+  equipment_code?: string | null;
   quantity: number | null;
   unit_id: string | null;
   unit_text: string | null;
@@ -27,11 +29,12 @@ export interface Permit {
   id: string;
   permit_number: string;
   permit_date: string;
-  project_id: string;
+  project_id: string | null;
   sector_id: string | null;
   requesting_entity_id: string | null;
   sector_text: string | null;
   requesting_entity_text: string | null;
+  project_text: string | null;
   notes: string | null;
   created_by_user_id: string;
   updated_by_user_id: string;

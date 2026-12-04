@@ -52,7 +52,7 @@ export default function ReportsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refs, setRefs] = useState<{ projects: any[]; users: any[] }>({ projects: [], users: [] });
-  const [textValues, setTextValues] = useState<PermitTextValues>({ requestingEntities: [], sectors: [] });
+  const [textValues, setTextValues] = useState<PermitTextValues>({ projects: [], requestingEntities: [], sectors: [], itemNames: [], itemCodes: [], equipmentCodes: [], units: [], itemNotes: [], permitNotes: [] });
 
   async function loadRefs() {
     try {

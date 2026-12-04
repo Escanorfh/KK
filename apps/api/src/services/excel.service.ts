@@ -474,6 +474,7 @@ function safeCellText(value: unknown): string | number | null {
 
 export interface ExportFilters {
   projectId?: string;
+  projectText?: string;
   sectorId?: string;
   requestingEntityId?: string;
   sectorText?: string;
@@ -490,6 +491,7 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
   where.push(`p.created_by_user_id = $1`);
   if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
+  if (filters.projectText) { params.push(`%${filters.projectText}%`); where.push(`COALESCE(p.project_text, (SELECT pr.name FROM projects pr WHERE pr.id = p.project_id)) ILIKE $${params.length}`); }
   if (filters.sectorId) { params.push(filters.sectorId); where.push(`p.sector_id = $${params.length}`); }
   if (filters.requestingEntityId) { params.push(filters.requestingEntityId); where.push(`p.requesting_entity_id = $${params.length}`); }
   if (filters.sectorText) {
@@ -507,13 +509,13 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
   const res = await query<any>(
     `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.notes,
             p.created_at, p.updated_at, p.version,
-            pr.name AS project_name,
+            COALESCE(p.project_text, pr.name) AS project_name,
             COALESCE(p.sector_text, s.name) AS sector_name,
             COALESCE(p.requesting_entity_text, re.name) AS requesting_entity_name,
             u.display_name AS creator_display_name,
-            i.line_number, i.item_name, i.quantity::float AS quantity, un.name AS unit_name, i.unit_text, i.notes AS item_notes
+            i.line_number, i.item_name, i.quantity::float AS quantity, COALESCE(i.unit_text, un.name) AS unit_name, i.unit_text, i.notes AS item_notes
      FROM disbursement_permits p
-     JOIN projects pr ON pr.id = p.project_id
+     LEFT JOIN projects pr ON pr.id = p.project_id
      LEFT JOIN sectors s ON s.id = p.sector_id
      LEFT JOIN requesting_entities re ON re.id = p.requesting_entity_id
      JOIN users u ON u.id = p.created_by_user_id

@@ -1,16 +1,41 @@
 "use client";
 
 export interface PermitTextValues {
+  projects: string[];
   requestingEntities: string[];
   sectors: string[];
+  itemNames: string[];
+  itemCodes: string[];
+  equipmentCodes: string[];
+  units: string[];
+  itemNotes: string[];
+  permitNotes: string[];
 }
 
-const STORAGE_KEY = "sarf:permit-text-values:v1";
+const STORAGE_KEY = "sarf:permit-text-values:v2";
 const TTL_MS = 60_000;
 
 interface StoredValue {
   expiresAt: number;
   values: PermitTextValues;
+}
+
+function normalizeTextValues(values: Partial<PermitTextValues> | null | undefined): PermitTextValues {
+  return {
+    projects: Array.isArray(values?.projects) ? values.projects : [],
+    requestingEntities: Array.isArray(values?.requestingEntities) ? values.requestingEntities : [],
+    sectors: Array.isArray(values?.sectors) ? values.sectors : [],
+    itemNames: Array.isArray(values?.itemNames) ? values.itemNames : [],
+    itemCodes: Array.isArray(values?.itemCodes) ? values.itemCodes : [],
+    equipmentCodes: Array.isArray(values?.equipmentCodes) ? values.equipmentCodes : [],
+    units: Array.isArray(values?.units) ? values.units : [],
+    itemNotes: Array.isArray(values?.itemNotes) ? values.itemNotes : [],
+    permitNotes: Array.isArray(values?.permitNotes) ? values.permitNotes : [],
+  };
+}
+
+export function emptyPermitTextValues(): PermitTextValues {
+  return normalizeTextValues({});
 }
 
 // Fast, session-scoped cache for the free-text permit suggestions. The API
@@ -26,7 +51,7 @@ export function readCachedTextValues(): PermitTextValues | null {
       window.sessionStorage.removeItem(STORAGE_KEY);
       return null;
     }
-    return parsed.values;
+    return normalizeTextValues(parsed.values);
   } catch {
     return null;
   }
