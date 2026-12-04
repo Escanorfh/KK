@@ -5,7 +5,7 @@
       "root": "apps/api",
       "framework": "express",
       "buildCommand": "cd ../.. && npm run build:api:vercel",
-      "entrypoint": "src/app.ts"
+      "entrypoint": "src/vercel-app.js"
     },
     "web": {
       "root": "apps/web",
