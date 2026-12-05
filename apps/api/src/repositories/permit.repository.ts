@@ -254,7 +254,14 @@ export async function listPermits(filters: PermitListFilters, userId: string): P
   if (filters.permitNumber) { params.push(`%${filters.permitNumber}%`); where.push(`p.permit_number ILIKE $${params.length}`); }
   if (filters.q) {
     params.push(`%${filters.q}%`);
-    where.push(`(p.permit_number ILIKE $${params.length} OR COALESCE(p.project_text, pr.name) ILIKE $${params.length} OR COALESCE(p.requesting_entity_text, re.name) ILIKE $${params.length} OR COALESCE(p.sector_text, s.name) ILIKE $${params.length})`);
+    const qIdx = params.length;
+    where.push(`(
+      p.permit_number ILIKE $${qIdx}
+      OR COALESCE(p.project_text, pr.name) ILIKE $${qIdx}
+      OR COALESCE(p.requesting_entity_text, re.name) ILIKE $${qIdx}
+      OR COALESCE(p.sector_text, s.name) ILIKE $${qIdx}
+      OR EXISTS (SELECT 1 FROM disbursement_items di WHERE di.permit_id = p.id AND di.item_name ILIKE $${qIdx})
+    )`);
   }
   if (filters.projectId) { params.push(filters.projectId); where.push(`p.project_id = $${params.length}`); }
   if (filters.projectText) { params.push(`%${filters.projectText}%`); where.push(`COALESCE(p.project_text, pr.name) ILIKE $${params.length}`); }
