@@ -11,6 +11,7 @@ const envSchema = z.object({
   DATABASE_SSL: z.enum(["true", "false"]).default("false"),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(5),
   DATABASE_SSL_REJECT_UNAUTHORIZED: z.enum(["true", "false"]).default("true"),
+  DATABASE_CA_CERT: z.string().optional(),
   AUTH_SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
   AUTH_COOKIE_NAME: z.string().min(1).default("ds_session"),
   AUTH_COOKIE_SECURE: z.enum(["true", "false"]).optional(),

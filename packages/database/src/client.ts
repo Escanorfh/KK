@@ -14,7 +14,7 @@ const STATEMENT_TIMEOUT_MS = 5_000;
 export interface DatabaseConfig {
   connectionString: string;
   max: number;
-  ssl: false | { rejectUnauthorized: boolean };
+  ssl: false | { rejectUnauthorized: boolean; ca?: string };
   connectionTimeoutMillis: number;
   idleTimeoutMillis: number;
   maxLifetimeSeconds: number;
@@ -49,12 +49,13 @@ export function getDatabaseConfig(env: NodeJS.ProcessEnv = process.env): Databas
   }
 
   const sslEnabled = env.DATABASE_SSL === "true";
-  const rejectUnauthorized = env.NODE_ENV === 'production' ? false : (env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false");
+  const rejectUnauthorized = env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false";
+  const ca = env.DATABASE_CA_CERT;
 
   return {
     connectionString,
     max,
-    ssl: sslEnabled ? { rejectUnauthorized } : false,
+    ssl: sslEnabled ? { rejectUnauthorized, ca } : false,
     connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
     maxLifetimeSeconds: MAX_LIFETIME_SECONDS,

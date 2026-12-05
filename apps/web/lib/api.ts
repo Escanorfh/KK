@@ -199,7 +199,13 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   if (init.body && !headers.has("Content-Type") && !isForm) headers.set("Content-Type", "application/json");
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "include" });
+    // Use same-origin relative URLs only in the browser on non-localhost Vercel deployments (Preview + Production).
+    // Server-side (SSR), localhost, and Electron/Desktop keep absolute API_BASE to avoid breaking fetch in Node.js.
+    const isServer = typeof window === "undefined";
+    const isLocalhost = API_BASE.includes("localhost") || API_BASE.includes("127.0.0.1");
+    const isDesktop = typeof window !== "undefined" && Boolean((window as any).desktop?.isDesktop);
+    const url = (isServer || isLocalhost || isDesktop) ? `${API_BASE}${path}` : path;
+    res = await fetch(url, { ...init, headers, credentials: "include" });
   } catch {
     throw new ApiError(503, "NETWORK_ERROR", "تعذر الاتصال بالخادم. تحقق من الاتصال وحاول مرة أخرى.");
   }
