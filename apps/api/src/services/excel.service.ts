@@ -7,34 +7,36 @@ import { invalidatePermitTextValues } from "./permit-text-cache";
 export const TEMPLATE_VERSION = "v1";
 export const TEMPLATE_SHEET = "بيانات_الأصناف";
 export const TEMPLATE_COLUMNS = [
-  { key: "groupKey", header: "مفتاح_المجموعة", width: 18, required: true, note: "مطلوب. أي قيمة مشتركة تجمع أصناف نفس الإذن." },
-  { key: "permitNumber", header: "رقم_الإذن", width: 16, required: true, note: "مطلوب. رقم الإذن الورقي كما هو." },
-  { key: "permitDate", header: "تاريخ_الإذن", width: 14, required: true, note: "مطلوب. بصيغة YYYY-MM-DD." },
-  { key: "project", header: "المشروع", width: 24, required: true, note: "مطلوب. يجب أن يطابق مشروعًا نشطًا مسجلًا." },
-  { key: "sector", header: "القطاع", width: 20, required: false, note: "اختياري. يجب أن يطابق قطاعًا نشطًا مسجلًا عند تعبئته." },
-  { key: "requestingEntity", header: "جهة_الطالب", width: 24, required: true, note: "مطلوب. يجب أن يطابق جهة طالبة نشطة مسجلة." },
-  { key: "permitNotes", header: "ملاحظات_الإذن", width: 28, required: false, note: "اختياري." },
-  { key: "itemName", header: "اسم_الصنف", width: 28, required: true, note: "مطلوب." },
-  { key: "quantity", header: "الكمية", width: 12, required: false, note: "اختياري. رقم موجب أو صفر." },
-  { key: "unit", header: "الوحدة", width: 14, required: false, note: "اختياري. يجب أن يطابق وحدة نشطة مسجلة عند تعبئته." },
-  { key: "itemNotes", header: "ملاحظات_الصنف", width: 28, required: false, note: "اختياري." },
+  { key: "lineNumber", header: "م", width: 10, required: false },
+  { key: "permitNumber", header: "أمر الصرف", width: 16, required: true },
+  { key: "sector", header: "القطاع", width: 20, required: false },
+  { key: "project", header: "المشروع", width: 24, required: true },
+  { key: "itemName", header: "اسم الصنف", width: 28, required: true },
+  { key: "itemCode", header: "كود الصنف", width: 16, required: false },
+  { key: "unit", header: "الوحدة", width: 14, required: false },
+  { key: "quantity", header: "الكمية", width: 12, required: false },
+  { key: "equipmentCode", header: "كود المعدة", width: 16, required: false },
+  { key: "itemNotes", header: "ملاحظات", width: 28, required: false },
+  { key: "permitDate", header: "التاريخ", width: 14, required: true },
+  { key: "recorder", header: "مسجل الطلب", width: 20, required: false },
 ] as const;
 
 type ColKey = typeof TEMPLATE_COLUMNS[number]["key"];
 
 export interface ParsedRow {
   rowNumber: number;
-  groupKey: string;
+  lineNumber: string;
   permitNumber: string;
-  permitDate: string;
-  project: string;
   sector: string;
-  requestingEntity: string;
-  permitNotes: string;
+  project: string;
   itemName: string;
-  quantity: string;
+  itemCode: string;
   unit: string;
+  quantity: string;
+  equipmentCode: string;
   itemNotes: string;
+  permitDate: string;
+  recorder: string;
 }
 
 export interface RowError { rowNumber: number; field?: string; message: string; }
@@ -67,7 +69,7 @@ export interface ImportPreview {
 }
 
 function normalizeHeader(v: unknown): string {
-  return String(v ?? "").replace(/\s+/g, " ").trim();
+  return String(v ?? "").trim();
 }
 
 function cellText(v: unknown): string {
@@ -208,17 +210,18 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]
 
     const parsed: ParsedRow = {
       rowNumber,
-      groupKey: get("مفتاح_المجموعة"),
-      permitNumber: get("رقم_الإذن"),
-      permitDate: parseDateValue(rawDate) || get("تاريخ_الإذن"),
-      project: get("المشروع"),
+      lineNumber: get("م"),
+      permitNumber: get("أمر الصرف"),
       sector: get("القطاع"),
-      requestingEntity: get("جهة_الطالب"),
-      permitNotes: get("ملاحظات_الإذن"),
-      itemName: get("اسم_الصنف"),
-      quantity: get("الكمية"),
+      project: get("المشروع"),
+      itemName: get("اسم الصنف"),
+      itemCode: get("كود الصنف"),
       unit: get("الوحدة"),
-      itemNotes: get("ملاحظات_الصنف"),
+      quantity: get("الكمية"),
+      equipmentCode: get("كود المعدة"),
+      itemNotes: get("ملاحظات"),
+      permitDate: parseDateValue(rawDate) || get("التاريخ"),
+      recorder: get("مسجل الطلب"),
     };
     const allEmpty = Object.entries(parsed).every(([k, v]) => k === "rowNumber" || String(v).trim() === "");
     if (allEmpty) return;
