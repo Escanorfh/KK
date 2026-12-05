@@ -23,6 +23,21 @@ export const TEMPLATE_COLUMNS = [
 
 type ColKey = typeof TEMPLATE_COLUMNS[number]["key"];
 
+// خريطة مطابقة عناوين قالب سطح المكتب إلى عناوين الويب، để支持 رفع ملف سطح المكتب عبر واجهة الويب
+const DESKTOP_TO_WEB_HEADER_MAP: Record<string, string> = {
+  "رقم_الإذن": "أمر الصرف",
+  "تاريخ_الإذن": "التاريخ",
+  "مفتاح_المgruppe": "أمر الصرف", // مفتاح المجموعة لا يوجد في الويب، يُستخدم كأمر صرف افتراضي للتجميع التلقائي
+  "المشروع": "المشروع",
+  "القطاع": "القطاع",
+  "جهة_الطالب": "مسجل الطلب",
+  "اسم_الصنف": "اسم الصنف",
+  "الكمية": "الكمية",
+  "الوحدة": "الوحدة",
+  "ملاحظات_الصنف": "ملاحظات",
+  "ملاحظات_الإذن": "",
+};
+
 export interface ParsedRow {
   rowNumber: number;
   lineNumber: string;
@@ -82,13 +97,22 @@ function normalizeHeader(v: unknown): string {
   return String(v ?? "").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * إذا كان العنوان من عناوين قالب سطح المكتب، يتم تحويله إلى عنوان الويب المقابل.
+ * العناوين غير المعروفة تُعاد كما هي.
+ */
+function mapHeaderToWeb(header: string): string {
+  return DESKTOP_TO_WEB_HEADER_MAP[header] ?? header;
+}
+
 function findHeaderRow(ws: any): { headerRowNumber: number; indexByHeader: Map<string, number> } | null {
   const required = TEMPLATE_COLUMNS.filter((c) => c.required).map((c) => c.header);
   const maxRow = Math.min(ws.rowCount ?? 0, 10);
   for (let rowNumber = 1; rowNumber <= maxRow; rowNumber++) {
     const headers: string[] = [];
     ws.getRow(rowNumber).eachCell({ includeEmpty: true }, (cell: any, colNumber: number) => {
-      headers[colNumber - 1] = normalizeHeader(cell.value);
+      const raw = normalizeHeader(cell.value);
+      headers[colNumber - 1] = mapHeaderToWeb(raw);
     });
     const indexByHeader = new Map<string, number>();
     headers.forEach((h, i) => { if (h) indexByHeader.set(h, i); });
