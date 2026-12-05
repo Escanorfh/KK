@@ -46,3 +46,5 @@ apps/desktop/dist-installer/
 .tmp/
 temp/
 cache/
+
+.vercel

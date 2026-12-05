@@ -176,18 +176,9 @@ export default function PermitsPage() {
     }));
   });
 
-  const filteredItemRows = itemRows.filter((r) => {
-    if (filters.itemName.trim() && !r.itemName.toLowerCase().includes(filters.itemName.trim().toLowerCase())) return false;
-    if (filters.itemCode.trim() && !(r.itemCode !== "—" && r.itemCode.toLowerCase().includes(filters.itemCode.trim().toLowerCase()))) return false;
-    if (filters.equipmentCode.trim() && !(r.equipmentCode !== "—" && r.equipmentCode.toLowerCase().includes(filters.equipmentCode.trim().toLowerCase()))) return false;
-    if (filters.unit.trim() && !(r.unit !== "—" && r.unit.toLowerCase().includes(filters.unit.trim().toLowerCase()))) return false;
-    const min = filters.quantityFrom.trim() === "" ? null : Number(filters.quantityFrom);
-    const max = filters.quantityTo.trim() === "" ? null : Number(filters.quantityTo);
-    if ((min !== null && Number.isNaN(min)) || (max !== null && Number.isNaN(max))) return false;
-    if (min !== null && (r.quantity === null || r.quantity < min)) return false;
-    if (max !== null && (r.quantity === null || r.quantity > max)) return false;
-    return true;
-  });
+  // إزالة الفلترة المحلية والاعتماد الكلي على الـ API
+  const filteredItemRows = itemRows;
+
 
   return (
     <AppShell title="عرض بيانات الأذونات" actions={<Button onClick={() => router.push("/permits/new")}>إذن جديد</Button>}>
