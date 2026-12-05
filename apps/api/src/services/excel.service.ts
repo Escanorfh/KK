@@ -37,6 +37,10 @@ export interface ParsedRow {
   itemNotes: string;
   permitDate: string;
   recorder: string;
+  // Satisfy TS for fields used in logic
+  groupKey?: string;
+  requestingEntity?: string;
+  permitNotes?: string;
 }
 
 export interface RowError { rowNumber: number; field?: string; message: string; }
@@ -44,14 +48,20 @@ export interface ValidPermit {
   groupKey: string;
   permitNumber: string;
   permitDate: string;
-  projectId: string;
-  projectName: string;
-  sectorId: string | null;
-  sectorName: string | null;
-  requestingEntityId: string;
-  requestingEntityName: string;
+  projectText: string;
+  sectorText: string | null;
+  requestingEntityText: string | null;
+  recorderText: string | null;
   notes: string | null;
-  items: Array<{ itemName: string; quantity: number | null; unitId: string | null; unitName: string | null; notes: string | null; sourceRows: number[] }>;
+  items: Array<{
+    itemName: string;
+    itemCode: string | null;
+    quantity: number | null;
+    unitText: string | null;
+    equipmentCode: string | null;
+    notes: string | null;
+    sourceRows: number[];
+  }>;
   sourceRows: number[];
 }
 
@@ -69,7 +79,22 @@ export interface ImportPreview {
 }
 
 function normalizeHeader(v: unknown): string {
-  return String(v ?? "").trim();
+  return String(v ?? "").replace(/\s+/g, " ").trim();
+}
+
+function findHeaderRow(ws: any): { headerRowNumber: number; indexByHeader: Map<string, number> } | null {
+  const required = TEMPLATE_COLUMNS.filter((c) => c.required).map((c) => c.header);
+  const maxRow = Math.min(ws.rowCount ?? 0, 10);
+  for (let rowNumber = 1; rowNumber <= maxRow; rowNumber++) {
+    const headers: string[] = [];
+    ws.getRow(rowNumber).eachCell({ includeEmpty: true }, (cell: any, colNumber: number) => {
+      headers[colNumber - 1] = normalizeHeader(cell.value);
+    });
+    const indexByHeader = new Map<string, number>();
+    headers.forEach((h, i) => { if (h) indexByHeader.set(h, i); });
+    if (required.every((h) => indexByHeader.has(h))) return { headerRowNumber: rowNumber, indexByHeader };
+  }
+  return null;
 }
 
 function cellText(v: unknown): string {
@@ -101,7 +126,6 @@ function parseDateValue(v: unknown): string | null {
   const s = cellText(v);
   if (!s) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  // Excel serial?
   if (/^\d+(\.\d+)?$/.test(s)) {
     const n = Number(s);
     if (n > 20000 && n < 60000) {
@@ -124,52 +148,39 @@ export async function generateTemplateWorkbook(): Promise<Buffer> {
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
   ws.getRow(1).alignment = { vertical: "middle", horizontal: "center" };
 
-  // instructions row as comment-like second sheet
   const info = wb.addWorksheet("تعليمات", { views: [{ rightToLeft: true }] });
   info.columns = [{ header: "البند", key: "k", width: 28 }, { header: "التفاصيل", key: "v", width: 80 }];
   info.getRow(1).font = { bold: true };
   [
     ["إصدار القالب", TEMPLATE_VERSION],
-    ["الغرض", "استيراد أذونات الصرف وأصنافها. كل صف يمثل صنفًا واحدًا ضمن إذن."],
-    ["تجميع الأصناف", "استخدم نفس مفتاح_المجموعة لكل الأصناف التابعة لنفس الإذن."],
-    ["رقم الإذن الورقي", "يمكن تكرار رقم_الإذن بين أذونات مختلفة؛ المعرف الداخلي للنظام هو UUID."],
-    ["الحقول المطلوبة", "مفتاح_المجموعة، رقم_الإذن، تاريخ_الإذن، المشروع، جهة_الطالب، اسم_الصنف."],
-    ["الحقول الاختيارية", "القطاع، ملاحظات_الإذن، الكمية، الوحدة، ملاحظات_الصنف."],
-    ["المراجع", "المشروع/القطاع/جهة_الطالب/الوحدة يجب أن تطابق بيانات مرجعية نشطة مسجلة. لن يتم إنشاء مراجع جديدة تلقائيًا."],
-    ["التاريخ", "استخدم YYYY-MM-DD."],
-    ["صف المثال", "الصف الثاني في ورقة بيانات_الأصناف مثال توضيحي ويمكن حذفه قبل الاستيراد."],
+    ["الغرض", "استيراد أذونات الصرف وأصنافها بنفس تنظيم أعمدة ملف الموقع. كل صف يمثل صنفًا واحدًا ضمن إذن."],
+    ["الأعمدة", "م | أمر الصرف | القطاع | المشروع | اسم الصنف | كود الصنف | الوحدة | الكمية | كود المعدة | ملاحظات | التاريخ | مسجل الطلب"],
+    ["تجميع الأصناف", "تُجمع الأصناف التي تشترك في أمر الصرف والتاريخ والمشروع والقطاع ومسجل الطلب في إذن واحد."],
+    ["الحقول المطلوبة", "أمر الصرف، المشروع، اسم الصنف، التاريخ."],
+    ["الحقول الاختيارية", "القطاع، كود الصنف، الوحدة، الكمية، كود المعدة، ملاحظات، مسجل الطلب."],
+    ["النص الحر", "تُحفظ قيم المشروع والقطاع والوحدة كما هي دون مطابقة أو إنشاء بيانات مرجعية تلقائيًا."],
+    ["التاريخ", "استخدم YYYY-MM-DD أو تاريخ إكسل صالح."],
+    ["صف المثال", "صف المثال في ورقة بيانات_الأصناف مثال توضيحي ويمكن حذفه قبل الاستيراد."],
   ].forEach((r) => info.addRow({ k: r[0], v: r[1] }));
 
   ws.addRow({
-    groupKey: "G-001",
+    lineNumber: "مثال",
     permitNumber: "1001",
-    permitDate: "2026-11-01",
-    project: "اسم المشروع المسجل",
-    sector: "اسم القطاع المسجل",
-    requestingEntity: "جهة الطالب المسجلة",
-    permitNotes: "ملاحظة اختيارية",
+    sector: "اسم القطاع",
+    project: "اسم المشروع",
     itemName: "اسم الصنف",
+    itemCode: "كود الصنف",
+    unit: "قطعة",
     quantity: 2,
-    unit: "اسم الوحدة المسجلة",
-    itemNotes: "ملاحظة صنف",
-  });
-  ws.addRow({
-    groupKey: "G-001",
-    permitNumber: "1001",
+    equipmentCode: "كود المعدة",
+    itemNotes: "ملاحظة الصنف",
     permitDate: "2026-11-01",
-    project: "اسم المشروع المسجل",
-    sector: "اسم القطاع المسجل",
-    requestingEntity: "جهة الطالب المسجلة",
-    permitNotes: "ملاحظة اختيارية",
-    itemName: "صنف آخر لنفس الإذن",
-    quantity: 1,
-    unit: "اسم الوحدة المسجلة",
-    itemNotes: "",
+    recorder: "مسجل الطلب",
   });
 
   ws.eachRow((row, rowNumber) => {
     row.alignment = { vertical: "top", horizontal: "right", wrapText: true };
-    if (rowNumber === 2 || rowNumber === 3) {
+    if (rowNumber === 2) {
       row.font = { italic: true, color: { argb: "FF475569" } };
     }
   });
@@ -184,29 +195,28 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]
   const ws = wb.getWorksheet(TEMPLATE_SHEET) || wb.worksheets[0];
   if (!ws) return { rows: [], errors: [{ rowNumber: 0, message: "ملف الإكسل لا يحتوي على أوراق عمل." }], warnings: [] };
 
-  const headerRow = ws.getRow(1);
-  const headers: string[] = [];
-  headerRow.eachCell({ includeEmpty: true }, (cell, colNumber) => { headers[colNumber - 1] = normalizeHeader(cell.value); });
-  const indexByHeader = new Map<string, number>();
-  headers.forEach((h, i) => { if (h) indexByHeader.set(h, i); });
-
-  const missing = TEMPLATE_COLUMNS.filter((c) => c.required && !indexByHeader.has(c.header)).map((c) => c.header);
   const errors: RowError[] = [];
-  if (missing.length) {
-    errors.push({ rowNumber: 1, message: `الأعمدة المطلوبة مفقودة: ${missing.join("، ")}` });
-  }
   const warnings: string[] = [];
-  if (!indexByHeader.has("مفتاح_المجموعة")) warnings.push("عمود مفتاح_المجموعة غير موجود؛ سيتم التجميع تلقائيًا حسب بيانات رأس الإذن، وقد يدمج ذلك أذونات متشابهة عن غير قصد.");
+  const found = findHeaderRow(ws);
+  if (!found) {
+    const missing = TEMPLATE_COLUMNS.filter((c) => c.required).map((c) => c.header);
+    errors.push({ rowNumber: 1, message: `الأعمدة المطلوبة مفقودة: ${missing.join("، ")}` });
+    return { rows: [], errors, warnings };
+  }
 
+  const { headerRowNumber, indexByHeader } = found;
   const rows: ParsedRow[] = [];
   ws.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) return;
+    if (rowNumber <= headerRowNumber) return;
     const get = (header: string) => {
       const idx = indexByHeader.get(header);
       if (idx === undefined) return "";
       return cellText(row.getCell(idx + 1).value);
     };
-    const rawDate = (() => { const idx = indexByHeader.get("تاريخ_الإذن"); return idx === undefined ? "" : row.getCell(idx + 1).value; })();
+    const rawDate = (() => {
+      const idx = indexByHeader.get("التاريخ");
+      return idx === undefined ? "" : row.getCell(idx + 1).value;
+    })();
 
     const parsed: ParsedRow = {
       rowNumber,
@@ -225,19 +235,12 @@ export async function parseWorkbook(buffer: Buffer): Promise<{ rows: ParsedRow[]
     };
     const allEmpty = Object.entries(parsed).every(([k, v]) => k === "rowNumber" || String(v).trim() === "");
     if (allEmpty) return;
-    // skip obvious example rows
-    if (parsed.groupKey === "G-001" && parsed.project === "اسم المشروع المسجل") return;
+    const lineLabel = parsed.lineNumber.replace(/\u0640/g, "").trim();
+    if (parsed.lineNumber === "مثال" || lineLabel === "الإجمالي" || lineLabel === "الاجمالي" || lineLabel === "المجموع") return;
     rows.push(parsed);
   });
 
   return { rows, errors, warnings };
-}
-
-async function loadActiveReferenceMap(table: "projects" | "sectors" | "requesting_entities" | "units") {
-  const res = await query<{ id: string; name: string }>(`SELECT id, name FROM ${table} WHERE deleted_at IS NULL AND is_active = TRUE`);
-  const map = new Map<string, { id: string; name: string }>();
-  for (const r of res.rows) map.set(r.name.trim().toLowerCase(), r);
-  return map;
 }
 
 export async function buildImportPreview(buffer: Buffer, fileName: string, operationId: string): Promise<ImportPreview> {
@@ -249,13 +252,6 @@ export async function buildImportPreview(buffer: Buffer, fileName: string, opera
   };
   if (errors.length) return preview;
 
-  const [projects, sectors, entities, units] = await Promise.all([
-    loadActiveReferenceMap("projects"),
-    loadActiveReferenceMap("sectors"),
-    loadActiveReferenceMap("requesting_entities"),
-    loadActiveReferenceMap("units"),
-  ]);
-
   const rowErrors = new Map<number, RowError[]>();
   const addErr = (rowNumber: number, field: string, message: string) => {
     const arr = rowErrors.get(rowNumber) ?? [];
@@ -263,89 +259,67 @@ export async function buildImportPreview(buffer: Buffer, fileName: string, opera
     rowErrors.set(rowNumber, arr);
   };
 
+  const groupKeyOf = (r: ParsedRow) => JSON.stringify([r.permitNumber, r.permitDate, r.project, r.sector, r.recorder]);
   const groups = new Map<string, ParsedRow[]>();
-  rows.forEach((r, idx) => {
-    const key = r.groupKey?.trim() || `__auto__:${r.permitNumber}|${r.permitDate}|${r.project}|${r.sector}|${r.requestingEntity}|${r.permitNotes}`;
+  rows.forEach((r) => {
+    const key = groupKeyOf(r);
     const arr = groups.get(key) ?? [];
     arr.push(r);
     groups.set(key, arr);
-    if (!r.groupKey?.trim()) warnings.push(`الصف ${r.rowNumber}: مفتاح_المجموعة فارغ؛ تم التجميع تلقائيًا.`);
   });
 
   const seenRows = new Map<string, number>();
   for (const r of rows) {
-    const signature = JSON.stringify([r.groupKey, r.permitNumber, r.permitDate, r.project, r.sector, r.requestingEntity, r.permitNotes, r.itemName, r.quantity, r.unit, r.itemNotes]);
+    const signature = JSON.stringify([groupKeyOf(r), r.itemName, r.itemCode, r.quantity, r.unit, r.equipmentCode, r.itemNotes]);
     const previousRow = seenRows.get(signature);
-    if (previousRow !== undefined) addErr(r.rowNumber, "صف مكرر", `صف مكرر تمامًا للصف ${previousRow}.`);
+    if (previousRow !== undefined) preview.warnings.push(`الصف ${r.rowNumber}: مطابق للصف ${previousRow}؛ سيتم استيراده كما هو.`);
     else seenRows.set(signature, r.rowNumber);
 
-    if (!r.permitNumber) addErr(r.rowNumber, "رقم_الإذن", "رقم الإذن مطلوب.");
-    if (!isValidIsoDate(r.permitDate)) addErr(r.rowNumber, "تاريخ_الإذن", "تاريخ الإذن غير صالح. استخدم YYYY-MM-DD.");
+    if (!r.permitNumber) addErr(r.rowNumber, "أمر الصرف", "رقم أمر الصرف مطلوب.");
+    if (!isValidIsoDate(r.permitDate)) addErr(r.rowNumber, "التاريخ", "التاريخ غير صالح. استخدم YYYY-MM-DD.");
     if (!r.project) addErr(r.rowNumber, "المشروع", "المشروع مطلوب.");
-    if (!r.requestingEntity) addErr(r.rowNumber, "جهة_الطالب", "جهة الطالب مطلوبة.");
-    if (!r.itemName) addErr(r.rowNumber, "اسم_الصنف", "اسم الصنف مطلوب.");
+    if (!r.itemName) addErr(r.rowNumber, "اسم الصنف", "اسم الصنف مطلوب.");
     if (r.quantity) {
       const n = Number(r.quantity);
       if (!Number.isFinite(n) || n < 0) addErr(r.rowNumber, "الكمية", "الكمية يجب أن تكون رقمًا موجبًا أو صفرًا.");
     }
-    if (r.project && !projects.get(r.project.trim().toLowerCase())) addErr(r.rowNumber, "المشروع", `المشروع غير معروف أو غير نشط: ${r.project}`);
-    if (r.sector && !sectors.get(r.sector.trim().toLowerCase())) addErr(r.rowNumber, "القطاع", `القطاع غير معروف أو غير نشط: ${r.sector}`);
-    if (r.requestingEntity && !entities.get(r.requestingEntity.trim().toLowerCase())) addErr(r.rowNumber, "جهة_الطالب", `جهة الطالب غير معروفة أو غير نشطة: ${r.requestingEntity}`);
-    if (r.unit && !units.get(r.unit.trim().toLowerCase())) addErr(r.rowNumber, "الوحدة", `الوحدة غير معروفة أو غير نشطة: ${r.unit}`);
-  }
-
-  // group consistency checks
-  for (const [key, groupRows] of groups) {
-    const first = groupRows[0];
-    if (!first) continue;
-    const sameHeader = groupRows.every((r) => r.permitNumber === first.permitNumber && r.permitDate === first.permitDate && r.project === first.project && r.sector === first.sector && r.requestingEntity === first.requestingEntity && r.permitNotes === first.permitNotes);
-    if (!sameHeader) {
-      for (const r of groupRows) addErr(r.rowNumber, "مفتاح_المجموعة", `تعارض في بيانات رأس الإذن داخل المجموعة ${key}.`);
-    }
   }
 
   for (const errs of rowErrors.values()) preview.errors.push(...errs);
-  // A group with any invalid row is rejected as a whole, because one permit
-  // cannot be partially imported. Count every source row in rejected groups.
   for (const groupRows of groups.values()) {
     if (groupRows.some((r) => rowErrors.has(r.rowNumber))) preview.invalidRowCount += groupRows.length;
   }
 
-  // build valid permits from groups with no row errors
   for (const [key, groupRows] of groups) {
     if (groupRows.some((r) => rowErrors.has(r.rowNumber))) continue;
     const first = groupRows[0];
     if (!first) continue;
-    const project = projects.get(first.project.trim().toLowerCase())!;
-    const sector = first.sector ? sectors.get(first.sector.trim().toLowerCase())! : null;
-    const entity = entities.get(first.requestingEntity.trim().toLowerCase())!;
     preview.validPermits.push({
       groupKey: key,
       permitNumber: first.permitNumber,
       permitDate: first.permitDate,
-      projectId: project.id, projectName: project.name,
-      sectorId: sector?.id ?? null, sectorName: sector?.name ?? null,
-      requestingEntityId: entity.id, requestingEntityName: entity.name,
-      notes: first.permitNotes || null,
-      items: groupRows.map((r) => {
-        const u = r.unit ? units.get(r.unit.trim().toLowerCase())! : null;
-        return {
-          itemName: r.itemName,
-          quantity: r.quantity ? Number(r.quantity) : null,
-          unitId: u?.id ?? null,
-          unitName: u?.name ?? null,
-          notes: r.itemNotes || null,
-          sourceRows: [r.rowNumber],
-        };
-      }),
+      projectText: first.project,
+      sectorText: first.sector || null,
+      requestingEntityText: null,
+      recorderText: first.recorder || null,
+      notes: null,
+      items: groupRows.map((r) => ({
+        itemName: r.itemName,
+        itemCode: r.itemCode || null,
+        quantity: r.quantity ? Number(r.quantity) : null,
+        unitText: r.unit || null,
+        equipmentCode: r.equipmentCode || null,
+        notes: r.itemNotes || null,
+        sourceRows: [r.rowNumber],
+      })),
       sourceRows: groupRows.map((r) => r.rowNumber),
     });
   }
   preview.validPermitCount = preview.validPermits.length;
-  // dedupe warnings
   preview.warnings = Array.from(new Set(preview.warnings)).slice(0, 50);
   return preview;
 }
+
 export type ImportMode = "cancel" | "import_valid";
 
 export interface CommitResult {
@@ -421,18 +395,18 @@ export async function commitImport(buffer: Buffer, fileName: string, operationId
       const permitRes = await client.query(
         `INSERT INTO disbursement_permits
           (permit_number, permit_date, project_id, sector_id, requesting_entity_id,
-           sector_text, requesting_entity_text, notes,
+           project_text, sector_text, requesting_entity_text, notes,
            created_by_user_id, updated_by_user_id, created_by_device_id, updated_by_device_id, version)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$10,1) RETURNING id`,
-        [p.permitNumber, p.permitDate, p.projectId, p.sectorId, p.requestingEntityId, p.sectorName, p.requestingEntityName, p.notes, userId, deviceId ?? null]
+         VALUES ($1,$2,NULL,NULL,NULL,$3,$4,$5,$6,$7,$7,$8,$8,1) RETURNING id`,
+        [p.permitNumber, p.permitDate, p.projectText, p.sectorText, p.requestingEntityText, p.notes, userId, deviceId ?? null]
       );
       const permitId = permitRes.rows[0].id as string;
       for (let i = 0; i < p.items.length; i++) {
         const it = p.items[i]!;
         await client.query(
-          `INSERT INTO disbursement_items (permit_id, line_number, item_name, quantity, unit_id, unit_text, notes)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [permitId, i + 1, it.itemName, it.quantity, it.unitId, null, it.notes]
+          `INSERT INTO disbursement_items (permit_id, line_number, item_name, item_code, quantity, unit_id, unit_text, equipment_code, notes)
+           VALUES ($1,$2,$3,$4,$5,NULL,$6,$7,$8)`,
+          [permitId, i + 1, it.itemName, it.itemCode, it.quantity, it.unitText, it.equipmentCode, it.notes]
         );
       }
       createdPermitIds.push(permitId);
@@ -465,7 +439,6 @@ export async function listImportHistory(userId: string, limit = 50, offset = 0) 
   );
   return { total: Number(count.rows[0]?.count ?? 0), data: res.rows };
 }
-
 
 function safeCellText(value: unknown): string | number | null {
   if (value === null || value === undefined) return null;
@@ -510,17 +483,17 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
   if (filters.permitIds && filters.permitIds.length) { params.push(filters.permitIds); where.push(`p.id = ANY($${params.length}::uuid[])`); }
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const res = await query<any>(
-    `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date, p.notes,
-            p.created_at, p.updated_at, p.version,
+    `SELECT p.id, p.permit_number, p.permit_date::text AS permit_date,
             COALESCE(p.project_text, pr.name) AS project_name,
             COALESCE(p.sector_text, s.name) AS sector_name,
-            COALESCE(p.requesting_entity_text, re.name) AS requesting_entity_name,
             u.display_name AS creator_display_name,
-            i.line_number, i.item_name, i.quantity::float AS quantity, COALESCE(i.unit_text, un.name) AS unit_name, i.unit_text, i.notes AS item_notes
+            i.line_number, i.item_name, i.item_code,
+            i.quantity::float AS quantity,
+            COALESCE(i.unit_text, un.name) AS unit_name, i.unit_text,
+            i.equipment_code, i.notes AS item_notes
      FROM disbursement_permits p
      LEFT JOIN projects pr ON pr.id = p.project_id
      LEFT JOIN sectors s ON s.id = p.sector_id
-     LEFT JOIN requesting_entities re ON re.id = p.requesting_entity_id
      JOIN users u ON u.id = p.created_by_user_id
      LEFT JOIN disbursement_items i ON i.permit_id = p.id
      LEFT JOIN units un ON un.id = i.unit_id
@@ -534,38 +507,38 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
   wb.creator = "Disbursement System";
   const ws = wb.addWorksheet("أذونات_الصرف", { views: [{ rightToLeft: true }] });
   ws.columns = [
-    { header: "رقم_الإذن", key: "permitNumber", width: 16 },
-    { header: "تاريخ_الإذن", key: "permitDate", width: 14 },
-    { header: "المشروع", key: "project", width: 24 },
+    { header: "م", key: "lineNumber", width: 10 },
+    { header: "أمر الصرف", key: "permitNumber", width: 16 },
     { header: "القطاع", key: "sector", width: 20 },
-    { header: "جهة_الطالب", key: "requestingEntity", width: 24 },
-    { header: "ملاحظات_الإذن", key: "permitNotes", width: 28 },
-    { header: "رقم_الصنف", key: "lineNumber", width: 10 },
-    { header: "اسم_الصنف", key: "itemName", width: 28 },
-    { header: "الكمية", key: "quantity", width: 12 },
+    { header: "المشروع", key: "project", width: 24 },
+    { header: "اسم الصنف", key: "itemName", width: 28 },
+    { header: "كود الصنف", key: "itemCode", width: 16 },
     { header: "الوحدة", key: "unit", width: 14 },
-    { header: "ملاحظات_الصنف", key: "itemNotes", width: 28 },
-    { header: "المنشئ", key: "creator", width: 20 },
-    { header: "تاريخ_الإنشاء", key: "createdAt", width: 20 },
+    { header: "الكمية", key: "quantity", width: 12 },
+    { header: "كود المعدة", key: "equipmentCode", width: 16 },
+    { header: "ملاحظات", key: "itemNotes", width: 28 },
+    { header: "التاريخ", key: "permitDate", width: 14 },
+    { header: "مسجل الطلب", key: "recorder", width: 20 },
   ];
   ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E293B" } };
 
+  let lineNumber = 0;
   for (const r of res.rows) {
+    lineNumber += 1;
     ws.addRow({
+      lineNumber,
       permitNumber: safeCellText(r.permit_number),
-      permitDate: safeCellText(r.permit_date),
-      project: safeCellText(r.project_name),
       sector: safeCellText(r.sector_name),
-      requestingEntity: safeCellText(r.requesting_entity_name),
-      permitNotes: safeCellText(r.notes),
-      lineNumber: r.line_number ?? null,
+      project: safeCellText(r.project_name),
       itemName: safeCellText(r.item_name),
-      quantity: r.quantity === null || r.quantity === undefined ? null : Number(r.quantity),
+      itemCode: safeCellText(r.item_code),
       unit: safeCellText(r.unit_name ?? r.unit_text),
+      quantity: r.quantity === null || r.quantity === undefined ? null : Number(r.quantity),
+      equipmentCode: safeCellText(r.equipment_code),
       itemNotes: safeCellText(r.item_notes),
-      creator: safeCellText(r.creator_display_name),
-      createdAt: safeCellText(r.created_at ? new Date(r.created_at).toISOString() : null),
+      permitDate: safeCellText(r.permit_date),
+      recorder: safeCellText(r.creator_display_name),
     });
   }
   const buf = await wb.xlsx.writeBuffer();
