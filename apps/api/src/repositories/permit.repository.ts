@@ -232,6 +232,7 @@ async function getPermitDetailByIdWithClient(client: PoolClient, id: string, use
 export interface PermitListFilters {
   q?: string;
   permitNumber?: string;
+  itemName?: string;
   projectId?: string;
   projectText?: string;
   sectorId?: string;
@@ -252,6 +253,7 @@ export async function listPermits(filters: PermitListFilters, userId: string): P
   where.push(`p.created_by_user_id = $1`);
   if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
   if (filters.permitNumber) { params.push(`%${filters.permitNumber}%`); where.push(`p.permit_number ILIKE $${params.length}`); }
+  if (filters.itemName) { params.push(`%${filters.itemName}%`); where.push(`EXISTS (SELECT 1 FROM disbursement_items di WHERE di.permit_id = p.id AND di.item_name ILIKE $${params.length})`); }
   if (filters.q) {
     params.push(`%${filters.q}%`);
     const qIdx = params.length;
