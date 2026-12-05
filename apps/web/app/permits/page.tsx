@@ -87,6 +87,9 @@ export default function PermitsPage() {
       if (f.dateFrom) params.set("dateFrom", f.dateFrom);
       if (f.dateTo) params.set("dateTo", f.dateTo);
       params.set("includeItems", "true");
+      if (f.itemName) params.set("itemName", f.itemName);
+      if (f.itemCode) params.set("itemCode", f.itemCode);
+      if (f.equipmentCode) params.set("equipmentCode", f.equipmentCode);
       const res = await apiFetch<{ data: Permit[]; total: number }>(`/api/permits?${params.toString()}`);
       setRows(res.data);
       setTotal(res.total);

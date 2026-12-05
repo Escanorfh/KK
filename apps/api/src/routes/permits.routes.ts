@@ -46,6 +46,8 @@ permitsRouter.get("/api/permits", async (req, res, next) => {
       q: z.string().optional(),
       permitNumber: z.string().optional(),
       itemName: z.string().optional(),
+      itemCode: z.string().optional(),
+      equipmentCode: z.string().optional(),
       projectId: z.string().uuid().optional(),
       projectText: z.string().trim().max(200).optional(),
       sectorId: z.string().uuid().optional(),

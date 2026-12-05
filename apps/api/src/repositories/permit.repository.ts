@@ -233,6 +233,8 @@ export interface PermitListFilters {
   q?: string;
   permitNumber?: string;
   itemName?: string;
+  itemCode?: string;
+  equipmentCode?: string;
   projectId?: string;
   projectText?: string;
   sectorId?: string;
@@ -254,6 +256,8 @@ export async function listPermits(filters: PermitListFilters, userId: string): P
   if (!filters.includeDeleted) where.push("p.deleted_at IS NULL");
   if (filters.permitNumber) { params.push(`%${filters.permitNumber}%`); where.push(`p.permit_number ILIKE $${params.length}`); }
   if (filters.itemName) { params.push(`%${filters.itemName}%`); where.push(`EXISTS (SELECT 1 FROM disbursement_items di WHERE di.permit_id = p.id AND di.item_name ILIKE $${params.length})`); }
+  if (filters.itemCode) { params.push(`%${filters.itemCode}%`); where.push(`EXISTS (SELECT 1 FROM disbursement_items di WHERE di.permit_id = p.id AND di.item_code ILIKE $${params.length})`); }
+  if (filters.equipmentCode) { params.push(`%${filters.equipmentCode}%`); where.push(`EXISTS (SELECT 1 FROM disbursement_items di WHERE di.permit_id = p.id AND di.equipment_code ILIKE $${params.length})`); }
   if (filters.q) {
     params.push(`%${filters.q}%`);
     const qIdx = params.length;
