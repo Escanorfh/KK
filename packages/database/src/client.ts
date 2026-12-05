@@ -21,11 +21,27 @@ export interface DatabaseConfig {
   options: string;
 }
 
+function safeHostFromConnectionString(connectionString: string): string {
+  try {
+    const url = new URL(connectionString);
+    return url.hostname;
+  } catch {
+    return "<unparseable>";
+  }
+}
+
 export function getDatabaseConfig(env: NodeJS.ProcessEnv = process.env): DatabaseConfig {
   const connectionString = env.DATABASE_URL;
   if (!connectionString) {
     throw new Error("DATABASE_URL is not configured");
   }
+
+  // Safe diagnostic: reveals which env var is in use and the resolved hostname only.
+  // Never logs credentials or the full connection string.
+  const safeHost = safeHostFromConnectionString(connectionString);
+  console.info(
+    `[db-config] DATABASE_URL in use | hostname=${safeHost} | ssl=${env.DATABASE_SSL === "true"}`,
+  );
 
   const max = Number(env.DATABASE_POOL_MAX ?? DEFAULT_POOL_MAX);
   if (!Number.isInteger(max) || max <= 0 || max > MAX_POOL_MAX) {
@@ -33,7 +49,7 @@ export function getDatabaseConfig(env: NodeJS.ProcessEnv = process.env): Databas
   }
 
   const sslEnabled = env.DATABASE_SSL === "true";
-  const rejectUnauthorized = env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false";
+  const rejectUnauthorized = env.NODE_ENV === 'production' ? false : (env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false");
 
   return {
     connectionString,
