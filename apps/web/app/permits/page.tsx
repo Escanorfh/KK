@@ -3,14 +3,14 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
-import { Card, CardBody, Button, Input, Select, Alert, Badge } from "@/components/ui";
+import { Card, CardBody, Button, Input, Alert, Badge } from "@/components/ui";
 import { apiFetch, getErrorMessage } from "@/lib/api";
-import type { Permit, ReferenceData } from "@/lib/types";
+import type { Permit } from "@/lib/types";
 import { readCachedTextValues, writeCachedTextValues, clearCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
 
 interface Filters {
   q: string;
-  projectId: string;
+  projectText: string;
   sectorText: string;
   requestingEntityText: string;
   dateFrom: string;
@@ -25,7 +25,7 @@ interface Filters {
 
 const emptyFilters: Filters = {
   q: "",
-  projectId: "",
+  projectText: "",
   sectorText: "",
   requestingEntityText: "",
   dateFrom: "",
@@ -60,15 +60,9 @@ export default function PermitsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
-  const [refs, setRefs] = useState<{ projects: ReferenceData[] } | null>(null);
   const [textValues, setTextValues] = useState<PermitTextValues>({ projects: [], requestingEntities: [], sectors: [], itemNames: [], itemCodes: [], equipmentCodes: [], units: [], itemNotes: [], permitNotes: [] });
   const [menu, setMenu] = useState<{ x: number; y: number; permit: Permit } | null>(null);
   const [view, setView] = useState<"permits" | "items">("items");
-
-  const loadRefs = async () => {
-    const projects = await apiFetch<{ data: ReferenceData[] }>("/api/reference-data/projects");
-    setRefs({ projects: projects.data });
-  };
 
   const loadTextValues = async () => {
     const cached = readCachedTextValues();
@@ -87,7 +81,7 @@ export default function PermitsPage() {
     try {
       const params = new URLSearchParams();
       if (f.q) params.set("q", f.q);
-      if (f.projectId) params.set("projectId", f.projectId);
+      if (f.projectText) params.set("projectText", f.projectText);
       if (f.sectorText) params.set("sectorText", f.sectorText);
       if (f.requestingEntityText) params.set("requestingEntityText", f.requestingEntityText);
       if (f.dateFrom) params.set("dateFrom", f.dateFrom);
@@ -100,7 +94,6 @@ export default function PermitsPage() {
     finally { setLoading(false); }
   }, [filters]);
 
-  useEffect(() => { loadRefs().catch((e) => setError(getErrorMessage(e))); }, []);
   useEffect(() => { void loadTextValues(); }, []);
   useEffect(() => { load(filters); }, []); // initial
 
@@ -201,10 +194,7 @@ export default function PermitsPage() {
         <CardBody>
           <form onSubmit={submitFilters} className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
             <Input label="بحث / رقم الإذن" value={filters.q} onChange={(e) => onFilterChange("q", e.target.value)} />
-            <Select label="المشروع" value={filters.projectId} onChange={(e) => onFilterChange("projectId", e.target.value)}>
-              <option value="">الكل</option>
-              {refs?.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
+            <Input label="المشروع" list="permits-project-options" value={filters.projectText} onChange={(e) => onFilterChange("projectText", e.target.value)} placeholder="الكل" />
             <Input label="القطاع" list="permits-sector-options" value={filters.sectorText} onChange={(e) => onFilterChange("sectorText", e.target.value)} placeholder="الكل" />
             <Input label="جهة الطلب" list="permits-entity-options" value={filters.requestingEntityText} onChange={(e) => onFilterChange("requestingEntityText", e.target.value)} placeholder="الكل" />
             <Input label="من تاريخ" type="date" value={filters.dateFrom} onChange={(e) => onFilterChange("dateFrom", e.target.value)} />
@@ -220,6 +210,9 @@ export default function PermitsPage() {
               <Button type="button" variant="secondary" onClick={resetFilters}>مسح الفلاتر</Button>
             </div>
           </form>
+          <datalist id="permits-project-options">
+            {textValues.projects.map((value) => <option key={value} value={value} />)}
+          </datalist>
           <datalist id="permits-sector-options">
             {textValues.sectors.map((value) => <option key={value} value={value} />)}
           </datalist>

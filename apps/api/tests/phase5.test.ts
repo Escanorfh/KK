@@ -112,7 +112,9 @@ describe("Phase 5 - Excel import/export and reporting", () => {
     const wb = await loadWorkbook(buf);
     const ws = wb.getWorksheet(TEMPLATE_SHEET);
     expect(ws).toBeTruthy();
-    expect(ws!.getRow(1).values).toContain("مفتاح_المجموعة");
+    expect(ws!.getRow(1).values).toEqual(expect.arrayContaining(HEADERS));
+    expect(ws!.getRow(1).values).toContain("أمر الصرف");
+    expect(ws!.getRow(1).values).toContain("مسجل الطلب");
     expect(wb.getWorksheet("تعليمات")).toBeTruthy();
   });
 
@@ -190,33 +192,34 @@ describe("Phase 5 - Excel import/export and reporting", () => {
     expect(audits.rows.map((r) => r.action).sort()).toEqual(["import.committed", "import.started"]);
   });
 
-  it("imports only valid rows when invalid dates, quantities, references, and duplicate rows exist", async () => {
+  it("imports free-text projects and keeps duplicate rows as warnings while rejecting invalid dates and quantities", async () => {
     const { cookie } = await seedUserAndLogin();
     const refs = await seedReferenceData(cookie);
     const buf = await makeWorkbook([
-      row(refs, { groupKey: "OK", permitNumber: "2001", itemName: "صنف صالح", quantity: 1 }),
-      row(refs, { groupKey: "BAD-DATE", permitNumber: "2002", permitDate: "2026-99-99" }),
-      row(refs, { groupKey: "BAD-QTY", permitNumber: "2003", quantity: "-4" }),
-      row(refs, { groupKey: "BAD-REF", permitNumber: "2004", project: "مشروع غير معروف" }),
-      row(refs, { groupKey: "DUP", permitNumber: "2005", itemName: "صف مكرر" }),
-      row(refs, { groupKey: "DUP", permitNumber: "2005", itemName: "صف مكرر" }),
+      row(refs, { permitNumber: "2001", itemName: "صنف صالح", quantity: 1 }),
+      row(refs, { permitNumber: "2002", permitDate: "2026-99-99" }),
+      row(refs, { permitNumber: "2003", quantity: "-4" }),
+      row(refs, { permitNumber: "2004", project: "مشروع غير مسجل" }),
+      row(refs, { permitNumber: "2005", itemName: "صف مكرر" }),
+      row(refs, { permitNumber: "2005", itemName: "صف مكرر" }),
     ]);
     const opId = crypto.randomUUID();
     const preview = await upload("/api/excel/import/preview", buf, opId, undefined, cookie);
-    expect(preview.body.data.invalidRowCount).toBe(5);
-    expect(preview.body.data.validPermitCount).toBe(1);
+    expect(preview.body.data.invalidRowCount).toBe(2);
+    expect(preview.body.data.validPermitCount).toBe(3);
     const messages = preview.body.data.errors.map((e: any) => `${e.field}:${e.message}`).join(" | ");
-    expect(messages).toContain("تاريخ الإذن غير صالح");
+    expect(messages).toContain("التاريخ غير صالح");
     expect(messages).toContain("الكمية يجب أن تكون رقمًا");
-    expect(messages).toContain("المشروع غير معروف");
-    expect(messages).toContain("صف مكرر");
+    expect(messages).not.toContain("المشروع غير معروف");
+    expect(preview.body.data.warnings.some((w: string) => w.includes("مطابق"))).toBe(true);
 
     const commit = await upload("/api/excel/import/commit", buf, opId, "import_valid", cookie);
     expect(commit.body.data.status).toBe("committed");
-    expect(commit.body.data.acceptedPermitCount).toBe(1);
-    expect(commit.body.data.rejectedRowCount).toBe(5);
-    const permits = await query("SELECT permit_number FROM disbursement_permits");
-    expect(permits.rows).toEqual([{ permit_number: "2001" }]);
+    expect(commit.body.data.acceptedPermitCount).toBe(3);
+    expect(commit.body.data.rejectedRowCount).toBe(2);
+    const permits = await query<{ permit_number: string; project_text: string }>("SELECT permit_number, project_text FROM disbursement_permits ORDER BY permit_number");
+    expect(permits.rows.map((r) => r.permit_number)).toEqual(["2001", "2004", "2005"]);
+    expect(permits.rows.find((r) => r.permit_number === "2004")?.project_text).toBe("مشروع غير مسجل");
   });
 
   it("cancels full batch without persisting and records history", async () => {
@@ -276,8 +279,8 @@ describe("Phase 5 - Excel import/export and reporting", () => {
     const { cookie } = await seedUserAndLogin();
     const refs = await seedReferenceData(cookie);
     const buf = await makeWorkbook([
-      row(refs, { groupKey: "A", permitNumber: "5001", permitDate: "2026-11-02", permitNotes: "=SUM(1+1)", quantity: 7, itemName: "صنف عربي" }),
-      row(refs, { groupKey: "B", permitNumber: "5002", permitDate: "2026-11-01", project: refs.project2.name, itemName: "صنف آخر", quantity: 9 }),
+      row(refs, { permitNumber: "5001", permitDate: "2026-11-02", itemNotes: "=SUM(1+1)", quantity: 7, itemName: "صنف عربي" }),
+      row(refs, { permitNumber: "5002", permitDate: "2026-11-01", project: refs.project2.name, itemName: "صنف آخر", quantity: 9 }),
     ]);
     const commit = await upload("/api/excel/import/commit", buf, crypto.randomUUID(), "import_valid", cookie);
     expect(commit.status).toBe(200);
@@ -286,15 +289,16 @@ describe("Phase 5 - Excel import/export and reporting", () => {
     const allWb = await loadWorkbook(allBuffer);
     const allWs = allWb.getWorksheet("أذونات_الصرف")!;
     expect(allWs.rowCount).toBe(3); // header + two item rows
+    expect(allWs.getRow(1).values).toEqual(expect.arrayContaining(HEADERS));
 
-    const filteredBuffer = await download(`/api/excel/export/permits?projectId=${refs.project.id}`, cookie);
+    const filteredBuffer = await download(`/api/excel/export/permits?projectText=${encodeURIComponent(refs.project.name)}`, cookie);
     const filteredWb = await loadWorkbook(filteredBuffer);
     const filteredWs = filteredWb.getWorksheet("أذونات_الصرف")!;
     expect(filteredWs.rowCount).toBe(2);
-    expect(filteredWs.getCell("A2").value).toBe("5001");
-    expect(filteredWs.getCell("F2").value).toBe("'=SUM(1+1)");
-    expect(typeof filteredWs.getCell("I2").value).toBe("number");
-    expect(filteredWs.getCell("H2").value).toBe("صنف عربي");
+    expect(filteredWs.getCell("B2").value).toBe("5001");
+    expect(filteredWs.getCell("J2").value).toBe("'=SUM(1+1)");
+    expect(typeof filteredWs.getCell("H2").value).toBe("number");
+    expect(filteredWs.getCell("E2").value).toBe("صنف عربي");
     expect(String(filteredWs.getCell("L2").value)).toBe("excel_user");
   });
 
@@ -307,7 +311,7 @@ describe("Phase 5 - Excel import/export and reporting", () => {
     await api().delete(`/api/permits/${id}`).set("Cookie", cookie);
     const exportedBuffer = await download("/api/excel/export/permits", cookie);
     const wb = await loadWorkbook(exportedBuffer);
-    const values = wb.getWorksheet("أذونات_الصرف")!.getColumn(1).values;
+    const values = wb.getWorksheet("أذونات_الصرف")!.getColumn(2).values;
     expect(values).toContain("6001");
     expect(values).not.toContain("6002");
   });

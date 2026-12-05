@@ -21,7 +21,7 @@ type Report = {
   isLocal?: boolean;
 };
 
-const emptyFilters = { dateFrom: "", dateTo: "", projectId: "", sectorText: "", requestingEntityText: "", creatorId: "" };
+const emptyFilters = { dateFrom: "", dateTo: "", projectText: "", sectorText: "", requestingEntityText: "", creatorId: "" };
 
 function CountTable({ title, rows, countKey = "permit_count" }: { title: string; rows: Row[]; countKey?: "permit_count" | "occurrence_count" | "item_count" | "total_quantity" }) {
   return (
@@ -96,7 +96,7 @@ export default function ReportsPage() {
       const params = new URLSearchParams();
       if (filters.dateFrom) params.set("dateFrom", filters.dateFrom);
       if (filters.dateTo) params.set("dateTo", filters.dateTo);
-      if (filters.projectId) params.set("projectId", filters.projectId);
+      if (filters.projectText) params.set("projectText", filters.projectText);
       if (filters.sectorText) params.set("sectorText", filters.sectorText);
       if (filters.requestingEntityText) params.set("requestingEntityText", filters.requestingEntityText);
       await apiDownload(`/api/excel/export/permits?${params.toString()}`);
@@ -113,7 +113,7 @@ export default function ReportsPage() {
           <form onSubmit={submit} className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">
             <Input label="من تاريخ" type="date" value={filters.dateFrom} onChange={(e) => setFilters({ ...filters, dateFrom: e.target.value })} />
             <Input label="إلى تاريخ" type="date" value={filters.dateTo} onChange={(e) => setFilters({ ...filters, dateTo: e.target.value })} />
-            <Select label="المشروع" value={filters.projectId} onChange={(e) => setFilters({ ...filters, projectId: e.target.value })}><option value="">الكل</option>{refs.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+            <Input label="المشروع" list="report-project-options" value={filters.projectText} onChange={(e) => setFilters({ ...filters, projectText: e.target.value })} placeholder="الكل" />
             <Input label="القطاع" list="report-sector-options" value={filters.sectorText} onChange={(e) => setFilters({ ...filters, sectorText: e.target.value })} placeholder="الكل" />
             <Input label="جهة الطالب" list="report-entity-options" value={filters.requestingEntityText} onChange={(e) => setFilters({ ...filters, requestingEntityText: e.target.value })} placeholder="الكل" />
             <Select label="المنشئ" value={filters.creatorId} onChange={(e) => setFilters({ ...filters, creatorId: e.target.value })}><option value="">الكل</option>{refs.users.map((u) => <option key={u.id} value={u.id}>{u.display_name}</option>)}</Select>
@@ -123,6 +123,9 @@ export default function ReportsPage() {
               <Button type="button" variant="secondary" onClick={() => void exportReport()}>تصدير البيانات المفلترة</Button>
             </div>
           </form>
+          <datalist id="report-project-options">
+            {textValues.projects.map((value) => <option key={value} value={value} />)}
+          </datalist>
           <datalist id="report-sector-options">
             {textValues.sectors.map((value) => <option key={value} value={value} />)}
           </datalist>

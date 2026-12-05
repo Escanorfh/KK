@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
-import { Card, CardBody, Button, Input, Select, Alert, Badge } from "@/components/ui";
+import { Card, CardBody, Button, Input, Alert, Badge } from "@/components/ui";
 import { apiFetch, apiDownload, getErrorMessage, isDesktop } from "@/lib/api";
 import { readCachedTextValues, writeCachedTextValues, clearCachedTextValues, type PermitTextValues } from "@/lib/text-cache";
 
 type RowError = { rowNumber: number; field?: string; message: string };
 type ValidPermit = {
-  groupKey: string; permitNumber: string; permitDate: string; projectName: string; sectorName: string | null;
-  requestingEntityName: string; notes: string | null; items: Array<{ itemName: string; quantity: number | null; unitName: string | null; notes: string | null }>; sourceRows: number[];
+  groupKey: string; permitNumber: string; permitDate: string; projectText: string; sectorText: string | null;
+  requestingEntityText: string | null; recorderText: string | null; notes: string | null;
+  items: Array<{ itemName: string; itemCode: string | null; quantity: number | null; unitText: string | null; equipmentCode: string | null; notes: string | null }>; sourceRows: number[];
 };
 type Preview = {
   operationId: string; templateVersion: string; fileName: string; totalRows: number;
@@ -30,8 +31,7 @@ export default function ImportPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
-  const [exportFilters, setExportFilters] = useState({ dateFrom: "", dateTo: "", projectId: "", sectorText: "", requestingEntityText: "" });
-  const [refs, setRefs] = useState<{ projects: any[] }>({ projects: [] });
+  const [exportFilters, setExportFilters] = useState({ dateFrom: "", dateTo: "", projectText: "", sectorText: "", requestingEntityText: "" });
   const [textValues, setTextValues] = useState<PermitTextValues>({ projects: [], requestingEntities: [], sectors: [], itemNames: [], itemCodes: [], equipmentCodes: [], units: [], itemNotes: [], permitNotes: [] });
 
   async function loadHistory() {
@@ -40,13 +40,6 @@ export default function ImportPage() {
       const res = await apiFetch<{ data: ImportHistory[]; total: number }>("/api/excel/import/history?limit=20&offset=0");
       setHistory(res.data ?? []);
     } catch (e) { /* non-blocking */ } finally { setHistoryLoading(false); }
-  }
-
-  async function loadRefs() {
-    try {
-      const p = await apiFetch<any>("/api/reference-data/projects");
-      setRefs({ projects: p.data ?? [] });
-    } catch {}
   }
 
   async function loadTextValues() {
@@ -59,7 +52,7 @@ export default function ImportPage() {
     } catch {}
   }
 
-  useEffect(() => { void loadHistory(); void loadRefs(); void loadTextValues(); }, []);
+  useEffect(() => { void loadHistory(); void loadTextValues(); }, []);
 
   async function downloadTemplate() {
     setError(null);
@@ -112,7 +105,7 @@ export default function ImportPage() {
       const params = new URLSearchParams();
       if (exportFilters.dateFrom) params.set("dateFrom", exportFilters.dateFrom);
       if (exportFilters.dateTo) params.set("dateTo", exportFilters.dateTo);
-      if (exportFilters.projectId) params.set("projectId", exportFilters.projectId);
+      if (exportFilters.projectText) params.set("projectText", exportFilters.projectText);
       if (exportFilters.sectorText) params.set("sectorText", exportFilters.sectorText);
       if (exportFilters.requestingEntityText) params.set("requestingEntityText", exportFilters.requestingEntityText);
       await apiDownload(`/api/excel/export/permits?${params.toString()}`);
@@ -140,10 +133,13 @@ export default function ImportPage() {
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label="من تاريخ" type="date" value={exportFilters.dateFrom} onChange={(e) => setExportFilters({ ...exportFilters, dateFrom: e.target.value })} />
               <Input label="إلى تاريخ" type="date" value={exportFilters.dateTo} onChange={(e) => setExportFilters({ ...exportFilters, dateTo: e.target.value })} />
-              <Select label="المشروع" value={exportFilters.projectId} onChange={(e) => setExportFilters({ ...exportFilters, projectId: e.target.value })}><option value="">الكل</option>{refs.projects.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>
+              <Input label="المشروع" list="export-project-options" value={exportFilters.projectText} onChange={(e) => setExportFilters({ ...exportFilters, projectText: e.target.value })} placeholder="الكل" />
               <Input label="القطاع" list="export-sector-options" value={exportFilters.sectorText} onChange={(e) => setExportFilters({ ...exportFilters, sectorText: e.target.value })} placeholder="الكل" />
               <Input label="جهة الطالب" list="export-entity-options" value={exportFilters.requestingEntityText} onChange={(e) => setExportFilters({ ...exportFilters, requestingEntityText: e.target.value })} placeholder="الكل" />
             </div>
+            <datalist id="export-project-options">
+              {textValues.projects.map((value) => <option key={value} value={value} />)}
+            </datalist>
             <datalist id="export-sector-options">
               {textValues.sectors.map((value) => <option key={value} value={value} />)}
             </datalist>
@@ -191,8 +187,8 @@ export default function ImportPage() {
                 <div>
                   <h3 className="font-medium text-green-700 mb-2">الأذونات الصالحة للمعاينة ({preview.validPermits.length})</h3>
                   <div className="overflow-x-auto max-h-64 border rounded">
-                    <table className="w-full text-sm"><thead><tr className="border-b bg-slate-50"><th className="text-right p-2">رقم الإذن</th><th className="text-right p-2">التاريخ</th><th className="text-right p-2">المشروع</th><th className="text-right p-2">جهة الطالب</th><th className="text-right p-2">عدد الأصناف</th></tr></thead>
-                      <tbody>{preview.validPermits.slice(0, 100).map((p, i) => <tr key={i} className="border-b"><td className="p-2">{p.permitNumber}</td><td className="p-2">{p.permitDate}</td><td className="p-2">{p.projectName}</td><td className="p-2">{p.requestingEntityName}</td><td className="p-2">{p.items.length}</td></tr>)}</tbody>
+                    <table className="w-full text-sm"><thead><tr className="border-b bg-slate-50"><th className="text-right p-2">رقم الإذن</th><th className="text-right p-2">التاريخ</th><th className="text-right p-2">المشروع</th><th className="text-right p-2">مسجل الطلب</th><th className="text-right p-2">عدد الأصناف</th></tr></thead>
+                      <tbody>{preview.validPermits.slice(0, 100).map((p, i) => <tr key={i} className="border-b"><td className="p-2">{p.permitNumber}</td><td className="p-2">{p.permitDate}</td><td className="p-2">{p.projectText}</td><td className="p-2">{p.recorderText ?? "—"}</td><td className="p-2">{p.items.length}</td></tr>)}</tbody>
                     </table>
                   </div>
                 </div>
