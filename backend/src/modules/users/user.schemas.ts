@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const assignableRole = z.enum(["ADMIN", "MANAGER", "USER"]);
+const assignableRole = z.enum(["ADMIN", "MANAGER", "USER", "GPS"]);
 const projectIds = z.array(z.number().int().positive()).default([]);
 
 export const createUserSchema = z.object({

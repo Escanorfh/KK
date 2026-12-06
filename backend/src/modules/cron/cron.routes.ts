@@ -19,15 +19,6 @@ function checkSecret(req: any, res: any): boolean {
   return true;
 }
 
-router.get("/projects-sync", async (req, res) => {
-  if (!checkSecret(req, res)) return;
-  try {
-    res.json(await withDbRetry(() => dataService.syncProjectsFromManagers()));
-  } catch (err) {
-    res.status(502).json({ message: err instanceof Error ? err.message : String(err) });
-  }
-});
-
 router.get("/equipment-sync", async (req, res) => {
   if (!checkSecret(req, res)) return;
   try {

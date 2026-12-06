@@ -13,10 +13,12 @@ import {
   FileCog,
   Truck,
   PackagePlus,
+  Package,
   HardHat,
   FolderKanban,
   Users,
   Database,
+  Code,
   SlidersHorizontal,
   PlusCircle,
   LogOut,
@@ -38,29 +40,29 @@ const sections: { title: string; links: NavLink[] }[] = [
   {
     title: "المتابعة",
     links: [
-      { to: "/dashboard", label: "لوحة المتابعة", icon: LayoutDashboard },
-      { to: "/day", label: "السراكي اليومية (DAY)", icon: CalendarDays },
-      { to: "/data-day", label: "عرض السجلات (DATA DAY)", icon: Table2 },
-      { to: "/work", label: "أعمال الصيانة (WORK)", icon: Wrench },
-      { to: "/data-work", label: "عرض الصيانة (DATA WORK)", icon: ClipboardList },
+      { to: "/dashboard", label: "لوحة المتابعة", icon: LayoutDashboard, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/day", label: "السراكي اليومية (DAY)", icon: CalendarDays, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/data-day", label: "عرض السجلات (DATA DAY)", icon: Table2, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/work", label: "أعمال الصيانة (WORK)", icon: Wrench, roles: ["ROOT", "ADMIN", "MANAGER", "USER", "GPS"] },
+      { to: "/data-work", label: "عرض الصيانة (DATA WORK)", icon: ClipboardList, roles: ["ROOT", "ADMIN", "MANAGER", "USER", "GPS"] },
     ],
   },
   {
     title: "المراقبة",
     links: [
-      { to: "/faults", label: "جدول الأعطال", icon: AlertTriangle },
-      { to: "/repair-orders", label: "أوامر الإصلاح", icon: FileCog },
-      { to: "/transfers", label: "نقل المعدات", icon: Truck },
-      { to: "/need-requests", label: "طلبات الاحتياج", icon: PackagePlus },
-      { to: "/oil-alerts", label: "تنبيهات الزيوت", icon: Droplets },
-      { to: "/oil-consumptions", label: "استهلكات الزيوت", icon: Fuel },
+      { to: "/faults", label: "جدول الأعطال", icon: AlertTriangle, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/repair-orders", label: "أوامر الإصلاح", icon: FileCog, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/transfers", label: "نقل المعدات", icon: Truck, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/need-requests", label: "طلبات الاحتياج", icon: PackagePlus, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/oil-alerts", label: "تنبيهات الزيوت", icon: Droplets, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/oil-consumptions", label: "استهلكات الزيوت", icon: Fuel, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
     ],
   },
   {
     title: "البيانات الأساسية",
     links: [
-      { to: "/equipment", label: "سجل المعدات", icon: HardHat },
-      { to: "/projects", label: "المشاريع والقطاعات", icon: FolderKanban },
+      { to: "/equipment", label: "سجل المعدات", icon: HardHat, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/projects", label: "المشاريع والقطاعات", icon: FolderKanban, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
     ],
   },
   {
@@ -71,6 +73,8 @@ const sections: { title: string; links: NavLink[] }[] = [
       { to: "/review", label: "مراجعة البيانات", icon: ClipboardCheck, roles: ["ROOT", "ADMIN"] },
       { to: "/users", label: "المستخدمين", icon: Users, roles: ["ROOT", "ADMIN"] },
       { to: "/data-management", label: "إدارة البيانات", icon: Database, roles: ["ROOT"] },
+      { to: "/api-docs", label: "توصيف APIs", icon: Code, roles: ["ROOT"] },
+      { to: "/inventory", label: "مخزون المشاريع", icon: Package, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
     ],
   },
 ];
@@ -80,6 +84,7 @@ const ROLE_LABELS: Record<Role, string> = {
   ADMIN: "مدير",
   MANAGER: "مدير متابعة",
   USER: "مستخدم",
+  GPS: "GPS",
 };
 
 function scopeLabel(user: { role: Role; projects?: { id: number; name: string }[] } | null) {

@@ -18,6 +18,8 @@ import ReviewPage from "./pages/review/ReviewPage";
 import ProjectsPage from "./pages/projects/ProjectsPage";
 import UsersPage from "./pages/users/UsersPage";
 import DataManagementPage from "./pages/data-management/DataManagementPage";
+import ApiDocsPage from "./pages/api-docs/ApiDocsPage";
+import ProjectInventoryPage from "./pages/inventory/ProjectInventoryPage";
 import AppLayout from "./components/layout/AppLayout";
 import RequireAuth from "./components/RequireAuth";
 import ReloadPrompt from "./components/ReloadPrompt";
@@ -37,16 +39,44 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/day" element={<DayPage />} />
-        <Route path="/data-day" element={<DataDayPage />} />
+        <Route path="/" element={<Navigate to="/work" replace />} />
+        <Route path="/dashboard" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <DashboardPage />
+          </RequireAuth>
+        } />
+        <Route path="/day" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <DayPage />
+          </RequireAuth>
+        } />
+        <Route path="/data-day" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <DataDayPage />
+          </RequireAuth>
+        } />
         <Route path="/work" element={<WorkPage />} />
         <Route path="/data-work" element={<DataWorkPage />} />
-        <Route path="/faults" element={<FaultsPage />} />
-        <Route path="/oil-alerts" element={<OilAlertsPage />} />
-        <Route path="/oil-consumptions" element={<OilConsumptionsPage />} />
-        <Route path="/equipment" element={<EquipmentPage />} />
+        <Route path="/faults" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <FaultsPage />
+          </RequireAuth>
+        } />
+        <Route path="/oil-alerts" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <OilAlertsPage />
+          </RequireAuth>
+        } />
+        <Route path="/oil-consumptions" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <OilConsumptionsPage />
+          </RequireAuth>
+        } />
+        <Route path="/equipment" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <EquipmentPage />
+          </RequireAuth>
+        } />
         <Route
           path="/equipment/new"
           element={
@@ -55,25 +85,31 @@ export default function App() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/tracking-modes"
-          element={
-            <RequireAuth roles={["ROOT", "ADMIN"]}>
-              <TrackingModesPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="/repair-orders" element={<RepairOrdersPage />} />
-        <Route path="/need-requests" element={<NeedRequestsPage />} />
-        <Route
-          path="/review"
-          element={
-            <RequireAuth roles={["ROOT", "ADMIN"]}>
-              <ReviewPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/tracking-modes" element={
+          <RequireAuth roles={["ROOT", "ADMIN"]}>
+            <TrackingModesPage />
+          </RequireAuth>
+        } />
+        <Route path="/repair-orders" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <RepairOrdersPage />
+          </RequireAuth>
+        } />
+        <Route path="/need-requests" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <NeedRequestsPage />
+          </RequireAuth>
+        } />
+        <Route path="/review" element={
+          <RequireAuth roles={["ROOT", "ADMIN"]}>
+            <ReviewPage />
+          </RequireAuth>
+        } />
+        <Route path="/projects" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <ProjectsPage />
+          </RequireAuth>
+        } />
         <Route
           path="/users"
           element={
@@ -82,15 +118,26 @@ export default function App() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/data-management"
-          element={
-            <RequireAuth roles={["ROOT"]}>
-              <DataManagementPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="/transfers" element={<TransfersPage />} />
+        <Route path="/data-management" element={
+          <RequireAuth roles={["ROOT"]}>
+            <DataManagementPage />
+          </RequireAuth>
+        } />
+        <Route path="/api-docs" element={
+          <RequireAuth roles={["ROOT"]}>
+            <ApiDocsPage />
+          </RequireAuth>
+        } />
+        <Route path="/inventory" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <ProjectInventoryPage />
+          </RequireAuth>
+        } />
+        <Route path="/transfers" element={
+          <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+            <TransfersPage />
+          </RequireAuth>
+        } />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
