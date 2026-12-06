@@ -98,13 +98,20 @@ excelRouter.get("/api/excel/export/permits", async (req, res, next) => {
       requestingEntityText: z.string().trim().max(200).optional(),
       dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      archiveMode: z.enum(["true", "false"]).optional(),
     }).safeParse(req.query);
     if (!q.success) {
       return res.status(400).json({ error: { code: "VALIDATION_ERROR", message: "معلمات التصدير غير صالحة", details: q.error.flatten() } });
     }
-    const buf = await buildExportWorkbook(q.data, req.auth!.user.id);
+    const result = await buildExportWorkbook({ ...q.data, archiveMode: q.data.archiveMode === "true" }, req.auth!.user.id);
     res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    res.setHeader("Content-Disposition", "attachment; filename*=UTF-8''%D8%AA%D8%B5%D8%AF%D9%8A%D8%B1_%D8%A3%D8%B0%D9%88%D9%86%D8%A7%D8%AA_%D8%A7%D9%84%D8%B5%D8%B1%D9%81.xlsx");
-    res.send(buf);
+    const archiveFlag = q.data.archiveMode === "true";
+    const filename = archiveFlag
+      ? "تصدير_أرشيف_أذونات_الصرف.xlsx"
+      : "تصدير_أذونات_الصرف.xlsx";
+    res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    res.setHeader("X-Exported-Count", String(result.exportedCount));
+    res.setHeader("X-Deleted-Count", String(result.deletedCount));
+    res.send(result.buffer);
   } catch (err) { next(err); }
 });

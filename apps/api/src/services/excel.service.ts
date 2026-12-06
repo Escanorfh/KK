@@ -472,6 +472,13 @@ function safeCellText(value: unknown): string | number | null {
   return str;
 }
 
+export interface ExportResult {
+  buffer: Buffer;
+  permitIds: string[];
+  exportedCount: number;
+  deletedCount: number;
+}
+
 export interface ExportFilters {
   projectId?: string;
   projectText?: string;
@@ -483,9 +490,10 @@ export interface ExportFilters {
   dateTo?: string;
   permitIds?: string[];
   includeDeleted?: boolean;
+  archiveMode?: boolean;
 }
 
-export async function buildExportWorkbook(filters: ExportFilters, userId: string): Promise<Buffer> {
+export async function buildExportWorkbook(filters: ExportFilters, userId: string): Promise<ExportResult> {
   const where: string[] = [];
   const params: unknown[] = [userId];
   where.push(`p.created_by_user_id = $1`);
@@ -566,5 +574,30 @@ export async function buildExportWorkbook(filters: ExportFilters, userId: string
     });
   }
   const buf = await wb.xlsx.writeBuffer();
-  return Buffer.from(buf);
+
+  const exportedPermitIds = res.rows.map((r: any) => r.id);
+  const exportedCount = exportedPermitIds.length;
+
+  let deletedCount = 0;
+  if (filters.archiveMode && exportedPermitIds.length > 0) {
+    // Delete items first (foreign key dependency), then permits — hard delete to free DB space
+    await query<any>(
+      `DELETE FROM disbursement_items WHERE permit_id = ANY($1::uuid[])`,
+      [exportedPermitIds]
+    );
+    const delRes = await query<any>(
+      `DELETE FROM disbursement_permits
+       WHERE id = ANY($1::uuid[])
+       RETURNING id`,
+      [exportedPermitIds]
+    );
+    deletedCount = Number(delRes.rowCount ?? 0);
+  }
+
+  return {
+    buffer: Buffer.from(buf),
+    permitIds: exportedPermitIds,
+    exportedCount,
+    deletedCount,
+  };
 }
