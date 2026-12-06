@@ -13,15 +13,15 @@ export const DAILYLOG_CSV_HEADERS = [
   "ساعات التشغيل",
   "عداد الساعات",
   "عداد الكياومترات",
-  "اسم السائق100",
-  "اسم السائق200",
+  "اسم السائق",
+  "",
   "السولار",
-  "الانتاجية ",
-  "الانتاجية 3",
+  "الانتاجية",
+  "",
   "ملاحظات",
   "الساعة",
   "الكيلو",
-  "المشروع:",
+  "المشروع",
   "التاريخ",
   "القطاع",
 ];
@@ -52,26 +52,53 @@ export interface DailyLogExportRecord {
 
 export const UNKNOWN_CONTEXT_LABEL = "غير محدد";
 
+/** صيغة التاريخ M/D/YYYY مثل 8/23/2026 (حسب ملف ABO QEER.xlsm sheet2). */
+export function fmtDateMdY(d: Date | string): string {
+  const date = typeof d === "string" ? new Date(d) : d;
+  if (Number.isNaN(date.getTime())) return "";
+  const m = date.getMonth() + 1;
+  const day = date.getDate();
+  const y = date.getFullYear();
+  return `${m}/${day}/${y}`;
+}
+
+/**
+ * «رقم السجل» في التصدير = id + (رقم كود المشروع × 1,000,000).
+ *
+ * Project.code حقل نصي حر، فنستخدم أرقامه فقط ("P-105" → 105، "105" → 105).
+ * بلا كود أو بلا أرقام ⇒ يبقى الرقم = id كما هو.
+ * المعرّف id فريد عالميًا، فالإضافة لا تُنشئ تعارضات بين السجلات.
+ */
+export const PROJECT_CODE_FACTOR = 1_000_000;
+
+export function dailyLogRecordNo(
+  record: Pick<DailyLogExportRecord, "id" | "projectCode">
+): number {
+  const digits = (record.projectCode ?? "").replace(/\D/g, "");
+  if (!digits) return record.id;
+  return record.id + Number.parseInt(digits, 10) * PROJECT_CODE_FACTOR;
+}
+
 /** Same values the Data Day table shows, in the same order. */
 export function buildDailyLogExportRow(r: DailyLogExportRecord): unknown[] {
   const conditionAr = r.condition ? CONDITION_AR[r.condition] ?? r.condition : "";
   return [
-    r.id,                                                          // 0 م
+    dailyLogRecordNo(r),                                          // 0 م (رقم السجل)
     r.equipment.code,                                              // 1 كود المعدة
     conditionAr,                                                   // 2 الصلاحية
     r.operatingHours ?? "",                                        // 3 ساعات التشغيل
     r.endMeter ?? "",                                              // 4 عداد الساعات
-    "",                                                            // 5 عداد الكياومترات
-    "",                                                            // 6 اسم السائق100
-    "",                                                            // 7 اسم السائق200
+    "",                                                            // 5 عداد الكياومترات (غير متاح في السجل اليومي)
+    "",                                                            // 6 اسم السائق (غير متاح في السجل اليومي)
+    "",                                                            // 7 (عمود فارغ)
     r.diesel ?? "",                                                // 8 السولار
-    r.productivityCount ?? r.productivityType ?? "",                // 9 الانتاجية
-    "",                                                            // 10 الانتاجية 3
+    r.productivityCount ?? r.productivityType ?? "",               // 9 الانتاجية
+    "",                                                            // 10 (عمود فارغ)
     r.notes ?? "",                                                 // 11 ملاحظات
-    "",                                                            // 12 الساعة
-    "",                                                            // 13 الكيلو
-    r.projectName || r.projectCode || UNKNOWN_CONTEXT_LABEL,        // 14 المشروع:
-    r.date.toISOString().slice(0, 10),                             // 15 الت日期
+    "",                                                            // 12 الساعة (غير متاح في السجل اليومي)
+    "",                                                            // 13 الكيلو (غير متاح في السجل اليومي)
+    r.projectName || r.projectCode || UNKNOWN_CONTEXT_LABEL,        // 14 المشروع
+    fmtDateMdY(r.date),                                            // 15 التاريخ (M/D/YYYY)
     r.sectorName || UNKNOWN_CONTEXT_LABEL,                         // 16 القطاع
   ];
 }

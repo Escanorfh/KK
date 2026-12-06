@@ -47,6 +47,7 @@ import {
   type EquipmentAlert,
 } from "@/services/partSchedules";
 import { projectOptions, listSectors } from "@/services/projects";
+import { getProjectInventory, ProjectInventoryItem } from "@/services/projectInventoryService";
 import type { SectorRow } from "@/services/projects";
 import type { Maintenance, Project, TrackingMode } from "@/types";
 
@@ -182,12 +183,30 @@ export default function WorkPage() {
   const [projectFilter, setProjectFilter] = useState("");
   const [sectorFilter, setSectorFilter] = useState("");
   const [sectors, setSectors] = useState<SectorRow[]>([]);
+  const [inventory, setInventory] = useState<ProjectInventoryItem[]>([]);
+  const [partNameSuggestions, setPartNameSuggestions] = useState<string[]>([]);
+  const [showPartNameSuggestions, setShowPartNameSuggestions] = useState(false);
+  const [activePartRowIndex, setActivePartRowIndex] = useState(-1);
 
   useEffect(() => {
     projectOptions()
       .then(setProjects)
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    console.log("DEBUG: Current form.projectId:", form.projectId); // للتشخيص
+    if (form.projectId) {
+      getProjectInventory(String(form.projectId))
+        .then((data) => {
+          console.log("DEBUG: Inventory data received:", data); // للتشخيص
+          setInventory(data);
+        })
+        .catch(() => setInventory([]));
+    } else {
+      setInventory([]);
+    }
+  }, [form.projectId]);
 
   useEffect(() => {
     const pid = projectFilter ? Number(projectFilter) : undefined;
@@ -987,9 +1006,14 @@ export default function WorkPage() {
                 <span />
               </div>
               <datalist id="part-names">
-                {PART_NAMES.map((n) => (
-                  <option key={n} value={n} />
+                {inventory.map((item) => (
+                  <option key={item.id} value={item.itemName} />
                 ))}
+                {PART_NAMES
+                  .filter((n) => !inventory.some((it) => it.itemName === n))
+                  .map((n) => (
+                    <option key={n} value={n} />
+                  ))}
               </datalist>
               {form.parts.length === 0 ? (
                 <div className="px-3 py-3 text-xs text-slate-400 text-center">
@@ -1001,13 +1025,45 @@ export default function WorkPage() {
                     key={i}
                     className="grid grid-cols-[1fr_1fr_80px_1fr_36px] gap-2 px-3 py-2 border-b border-slate-100 last:border-0 items-center"
                   >
-                    <input
-                      list="part-names"
-                      value={p.name}
-                      onChange={(e) => updatePart(i, "name", e.target.value)}
-                      placeholder="مثال: زيت محرك"
-                      className={cn(inputCls, "text-xs px-2 py-1.5")}
-                    />
+                    <div className="relative">
+                      <input
+                        value={p.name}
+                        onChange={(e) => {
+                          updatePart(i, "name", e.target.value);
+                          const typed = e.target.value.toLowerCase();
+                          const all = inventory.map((it) => it.itemName);
+                          const filtered = all.filter((n) => n.toLowerCase().includes(typed));
+                          setPartNameSuggestions(filtered);
+                          setShowPartNameSuggestions(filtered.length > 0 && typed.length > 0);
+                          setActivePartRowIndex(i);
+                        }}
+                        onFocus={() => {
+                          const all = inventory.map((it) => it.itemName);
+                          setPartNameSuggestions(all);
+                          setShowPartNameSuggestions(all.length > 0);
+                          setActivePartRowIndex(i);
+                        }}
+                        onBlur={() => setTimeout(() => setShowPartNameSuggestions(false), 150)}
+                        placeholder="مثال: زيت محرك"
+                        className={cn(inputCls, "text-xs px-2 py-1.5")}
+                      />
+                      {showPartNameSuggestions && activePartRowIndex === i && (
+                        <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                          {partNameSuggestions.map((name) => (
+                            <div
+                              key={name}
+                              onClick={() => {
+                                updatePart(i, "name", name);
+                                setShowPartNameSuggestions(false);
+                              }}
+                              className="px-2 py-1.5 text-xs cursor-pointer text-slate-700 hover:bg-slate-50"
+                            >
+                              {name}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     <input
                       dir="ltr"
                       value={p.code}

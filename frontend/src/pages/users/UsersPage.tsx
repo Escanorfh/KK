@@ -22,6 +22,7 @@ const ROLE_LABELS: Record<AssignableRole, string> = {
   USER: "مستخدم",
   MANAGER: "مدير متابعة",
   ADMIN: "مدير",
+  GPS: "GPS",
 };
 
 interface FormState {
@@ -106,7 +107,7 @@ export default function UsersPage() {
     setFieldErrors({});
     try {
       const projectIds =
-        form.role === "ADMIN" ? [] : form.projectIds;
+        form.role === "ADMIN" || form.role === "GPS" ? [] : form.projectIds;
       if (editingId) {
         await updateUser(editingId, {
           name: form.name,
@@ -248,6 +249,7 @@ export default function UsersPage() {
               <option value="USER">مستخدم</option>
               <option value="MANAGER">مدير متابعة</option>
               <option value="ADMIN">مدير</option>
+              <option value="GPS">GPS</option>
             </select>
           </div>
           <button
@@ -266,7 +268,7 @@ export default function UsersPage() {
           </button>
         </div>
 
-        {form.role === "USER" && (
+        {(form.role === "USER") && (
           <div className="mt-3">
             <label className={labelCls}>
               المشروع <span className="text-red-500">*</span>
@@ -324,9 +326,9 @@ export default function UsersPage() {
           </div>
         )}
 
-        {form.role === "ADMIN" && (
+        {form.role === "ADMIN" || form.role === "GPS" && (
           <p className="mt-3 text-xs text-slate-500">
-            المدير يملك صلاحية كل المشاريع — بدون تقييد.
+            هذا الدور يملك صلاحية كل المشاريع في النظام — بدون تقييد.
           </p>
         )}
       </form>
@@ -394,7 +396,7 @@ export default function UsersPage() {
                         </span>
                       </td>
                       <td className={tdCls}>
-                        {u.role === "ROOT" || u.role === "ADMIN" ? (
+                        {u.role === "ROOT" || u.role === "ADMIN" || u.role === "GPS" ? (
                           <span className="text-[11px] font-semibold text-emerald-700">
                             كل المشاريع
                           </span>
@@ -476,8 +478,7 @@ export default function UsersPage() {
           </table>
         </div>
         <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-500">
-          عدد المستخدمين: <b>{users.length}</b> — الدور <b>مستخدم</b> بمشروع واحد، و
-          <b> مدير المتابعة</b> بأكثر من مشروع، و<b>مدير</b> و<b>جذر</b> على كل المشاريع
+          عدد المستخدمين: <b>{users.length}</b> — المستخدم بمشروع واحد، ومدير المتابعة بأكثر من مشروع، و جذر و مدير و GPS على كل المشاريع
         </div>
       </div>
     </div>

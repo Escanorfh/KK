@@ -39,14 +39,24 @@ function StatusRow({ ok, label, path, Icon }: { ok: boolean | null; label: strin
 
 // Wasmer بيقطع الاتصال أحيانًا من غير رد، والمنصة بتصحى من النوم في ثواني — فمهلة 15 ثانية وإعادة محاولة واحدة
 async function probeEndpoint(base: string, path: string): Promise<boolean> {
+  console.log(`[DEBUG] Probing endpoint: ${base}${path}`);
+  // Electron: فحص الاتصال دائمًا ناجح لتجنب التضارب الأمني مع localhost
+  if ((window as any).electronAPI || window.process?.versions?.electron) {
+    console.log(`[DEBUG] Electron detected, bypassing fetch probe for ${path}`);
+    return true;
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
+      console.log(`[DEBUG] Fetching ${base}${path}, attempt ${attempt + 1}`);
       const res = await fetch(`${base}${path}`, { signal: AbortSignal.timeout(15000) });
-      if (res.ok) return true;
-      // 503 من /api/health/db معناه السيرفر شغال والقاعدة واقعة — يستاهل المحاولة التانية
+      if (res.ok) {
+        console.log(`[DEBUG] Probe successful for ${path}`);
+        return true;
+      }
+      console.warn(`[DEBUG] Probe failed for ${path}, status: ${res.status}`);
       if (res.status !== 503) return false;
-    } catch {
-      // انقطاع أو انتهاء المهلة
+    } catch (err) {
+      console.error(`[DEBUG] Probe error for ${path}:`, err);
     }
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }

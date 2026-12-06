@@ -10,7 +10,7 @@ export interface OutboxItem {
   id?: number;
   userId?: number | "LEGACY_UNASSIGNED" | null;
   kind: string;
-  method: "post" | "put";
+  method: "post" | "put" | "get";
   url: string;
   data: unknown;
   createdAt: number;

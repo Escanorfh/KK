@@ -103,7 +103,8 @@ export default function DayPage() {
   const loadRecords = useCallback(async () => {
     setRecordsLoading(true);
     const projectId = projectFilter ? Number(projectFilter) : undefined;
-    const sectorId = sectorFilter ? Number(sectorFilter) : undefined;
+    // القطاع يُطبق فقط ضمن مشروع مختار —否则 يجلب معدات القطاع من كل المشاريع
+    const sectorId = (projectFilter && sectorFilter) ? Number(sectorFilter) : undefined;
     try {
       const [probe, today] = await Promise.all([
         listDailyLogs({ dateTo: dayBefore(date), projectId, sectorId, pageSize: 1 }),
@@ -372,6 +373,7 @@ export default function DayPage() {
       if (isQueued(res)) {
         toast("تم حفظ اليومية على الجهاز — ستُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
         resetForm();
+        loadRecords();
         return;
       }
       if ("pendingReview" in res && res.pendingReview) {
@@ -396,10 +398,9 @@ export default function DayPage() {
   };
 
   const editRecord = (rec: DailyLog) => {
-    setDate(rec.date.slice(0, 10));
-    // Editing must never rewrite the historical snapshot. Use the project/sector
-    // stored on the record itself; never fall back to the equipment's CURRENT
-    // project/sector, which may have changed since the record was created.
+    // Stay on the same day the user is currently viewing — do NOT switch to
+    // the record's date. This lets you correct a wrong entry on Day 3 while
+    // remaining on Day 3, then save it back to Day 3.
     setForm({
       id: rec.id,
       equipmentId: rec.equipmentId,
@@ -442,10 +443,11 @@ export default function DayPage() {
       attestation: null,
       trackingMode: rec.equipment.trackingMode,
       endMeter: rec.endMeter != null ? String(rec.endMeter) : "",
-      operatingHours: rec.operatingHours != null ? String(rec.operatingHours) : "",
-      diesel: rec.diesel != null ? String(rec.diesel) : "",
-      productivityType: rec.productivityType || "",
-      productivityCount: rec.productivityCount != null ? String(rec.productivityCount) : "",
+      // نسخ من اليوم السابق: تُفRG هذه الحقول لتسجيل جديد (لا تُرحّل من اليوم السابق)
+      operatingHours: "",
+      diesel: "",
+      productivityType: "",
+      productivityCount: "",
       condition: rec.condition || "",
       notes: rec.notes || "",
     });
@@ -486,10 +488,11 @@ export default function DayPage() {
             date,
             equipmentId: rec.equipmentId,
             endMeter: rec.endMeter ?? null,
-            operatingHours: rec.operatingHours ?? null,
-            diesel: rec.diesel ?? null,
-            productivityType: rec.productivityType || null,
-            productivityCount: rec.productivityCount ?? null,
+            // عند "توقف اليوم": لا تُنقل قراءات التشغيل/الديزل/الإنتاجية من اليوم السابق
+            operatingHours: null,
+            diesel: null,
+            productivityType: null,
+            productivityCount: null,
             condition: "STOPPED",
             notes: note,
             clientRequestId: crypto.randomUUID(),
@@ -563,6 +566,88 @@ export default function DayPage() {
   };
 
   const err = (key: string) => fieldErrors[key]?.[0];
+
+  const renderPendingItem = (rec: DailyLog) => {
+    const already = recordedToday.has(rec.equipmentId);
+    return (
+      <button
+        key={rec.id}
+        type="button"
+        onClick={() => {
+          if (already) {
+            editRecord(rec);
+          } else {
+            copyRecordToNewDay(rec);
+          }
+        }}
+        className={cn(
+          "w-full px-4 py-3 border-b last:border-0 transition-colors",
+          already
+            ? "bg-slate-800 border-slate-700 text-white"
+            : "bg-white border-slate-100 text-slate-900 hover:bg-primary-50"
+        )}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className={`text-sm font-semibold truncate flex items-center gap-2 ${already ? "text-white" : "text-slate-800"}`}>
+              <span className="truncate">{rec.equipment.code}</span>
+              {rec.condition && (
+                <span
+                  title={rec.conditionNote || undefined}
+                  className={cn(
+                    "shrink-0 text-[11px] font-bold rounded-full px-2 py-0.5",
+                    rec.condition === "GOOD" &&
+                      (already ? "bg-emerald-900/30 text-emerald-300" : "bg-emerald-100 text-emerald-700"),
+                    rec.condition === "BROKEN" &&
+                      (already ? "bg-red-900/30 text-red-300" : "bg-red-100 text-red-700"),
+                    rec.condition === "STOPPED" &&
+                      (already ? "bg-amber-900/30 text-amber-300" : "bg-amber-100 text-amber-700")
+                  )}
+                >
+                  {CONDITION_LABELS[rec.condition]}
+                </span>
+              )}
+            </div>
+            <div className={`text-xs mt-0.5 flex items-center gap-2 flex-wrap ${already ? "text-slate-400" : "text-slate-500"}`}>
+              <span dir="ltr" className={`font-mono ${already ? "text-primary-400" : "text-primary-700"}`}>
+                {rec.equipment.code}
+              </span>
+              <span>
+                ساعات: {rec.operatingHours ?? "—"} | ديزل: {rec.diesel ?? "—"}
+              </span>
+              {already && (
+                <span className="text-[11px] font-semibold text-primary-400 bg-slate-700 px-1.5 py-0.5 rounded">
+                  مسجّل اليوم — الضغط يفتح للتعديل
+                </span>
+              )}
+              {rec.conditionNote && (
+                <span
+                  className={`text-slate-300 truncate max-w-[180px] ${already ? "text-slate-300" : "text-slate-400"}`}
+                  title={rec.conditionNote}
+                >
+                  {rec.conditionNote}
+                </span>
+              )}
+            </div>
+          </div>
+          <Copy
+            size={14}
+            className={`shrink-0 ${already ? "text-slate-300" : "text-slate-300 group-hover:text-primary-600"}`}
+          />
+        </div>
+      </button>
+    );
+  };
+
+  const pendingContent = recordsLoading ? (
+    <div className="p-6 text-center text-slate-400 text-sm">جاري التحميل...</div>
+  ) : records.length === 0 ? (
+    <div className="p-6 text-center text-slate-400 text-sm">
+      لا توجد سجلات مسجلة قبل هذا التاريخ
+    </div>
+  ) : (
+    records.map(renderPendingItem)
+  );
 
   return (
     <div className="space-y-5">
@@ -967,64 +1052,7 @@ export default function DayPage() {
           )}
 
           <div className="max-h-[540px] overflow-y-auto">
-            {recordsLoading ? (
-              <div className="p-6 text-center text-slate-400 text-sm">جاري التحميل...</div>
-            ) : records.length === 0 ? (
-              <div className="p-6 text-center text-slate-400 text-sm">
-                لا توجد سجلات مسجلة قبل هذا التاريخ
-              </div>
-            ) : pending.length === 0 ? (
-              <div className="p-6 text-center text-slate-400 text-sm">
-                لا توجد معدات متبقّية — كل ما تسجّل بالأمس اتسجّل النهارده
-              </div>
-            ) : (
-              pending.map((rec) => (
-                <button
-                  key={rec.id}
-                  type="button"
-                  onClick={() => copyRecordToNewDay(rec)}
-                  className="w-full text-right px-4 py-3 border-b border-slate-100 last:border-0 hover:bg-primary-50 transition-colors group"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-800 truncate flex items-center gap-2">
-                        <span className="truncate">{rec.equipment.code}</span>
-                        {rec.condition && (
-                          <span
-                            title={rec.conditionNote || undefined}
-                            className={cn(
-                              "shrink-0 text-[11px] font-bold rounded-full px-2 py-0.5",
-                              rec.condition === "GOOD" && "bg-emerald-100 text-emerald-700",
-                              rec.condition === "BROKEN" && "bg-red-100 text-red-700",
-                              rec.condition === "STOPPED" && "bg-amber-100 text-amber-700"
-                            )}
-                          >
-                            {CONDITION_LABELS[rec.condition]}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
-                        <span dir="ltr" className="font-mono text-primary-700">
-                          {rec.equipment.code}
-                        </span>
-                        <span>
-                          ساعات: {rec.operatingHours ?? "—"} | ديزل: {rec.diesel ?? "—"}
-                        </span>
-                        {rec.conditionNote && (
-                          <span className="text-slate-400 truncate max-w-[180px]" title={rec.conditionNote}>
-                            {rec.conditionNote}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <Copy
-                      size={14}
-                      className="text-slate-300 group-hover:text-primary-600 shrink-0"
-                    />
-                  </div>
-                </button>
-              ))
-            )}
+            {pendingContent}
           </div>
 
           <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 rounded-b-xl">
@@ -1034,7 +1062,7 @@ export default function DayPage() {
               <>
                 مسجّل اليوم <b className="text-emerald-700">{records.length - pending.length}</b> — متبقّي{" "}
                 <b className="text-amber-700">{pending.length}</b> من {records.length} — اضغط على أي معدة لنسخ
-                بياناتها إلى اليوم الحالي وتسجيلها من جديد
+                بياناتها أو تعديلها إن كانت مسجلة اليوم
               </>
             )}
           </div>

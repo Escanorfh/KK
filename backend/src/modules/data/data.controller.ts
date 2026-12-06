@@ -38,6 +38,39 @@ export async function exportData(req: Request, res: Response, next: NextFunction
   }
 }
 
+export async function exportSqlite(_req: Request, res: Response, next: NextFunction) {
+  try {
+    const { buffer, filename, errors } = await withDbRetry(() => dataService.exportSqlite());
+    res.setHeader("Content-Type", "application/x-sqlite3");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+    );
+    res.setHeader("X-Export-Errors", String(errors.length));
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function exportProject(req: Request, res: Response, next: NextFunction) {
+  try {
+    const projectId = Number(req.params.id);
+    if (!Number.isInteger(projectId) || projectId <= 0) {
+      throw Object.assign(new Error("رقم المشروع غير صالح"), { status: 400 });
+    }
+    const { buffer, filename } = await dataService.exportProjectToXlsm(projectId);
+    res.setHeader("Content-Type", "application/vnd.ms-excel.sheet.macroEnabled.12");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`
+    );
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function importData(req: Request, res: Response, next: NextFunction) {
   try {
     const entity = entityOf(req);
@@ -98,7 +131,10 @@ export async function deleteImport(req: Request, res: Response, next: NextFuncti
 export async function syncProjects(_req: Request, res: Response, next: NextFunction) {
   try {
     await wakeDb();
-    res.json(await withDbRetry(() => dataService.syncProjectsFromManagers()));
+    // جلب المشاريع الآن من شيت Excel (تبويب اليوم) فقط — نظام المدرين ملغى.
+    res.status(410).json({
+      message: "خدمة جلب مشاريع نظام المدرين ملغاة. المشاريع تُستورد من ملف Excel (تبويب اليوم) فقط.",
+    });
   } catch (err) {
     next(err);
   }

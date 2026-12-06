@@ -1,7 +1,14 @@
-// Desktop: point the frontend at the deployed EFMS backend (same origin as the web app).
-// The Vercel rewrite sends /api/* to the backend service.
+// Desktop: point the frontend at the LOCAL EFMS backend (localhost:5000).
+// The Electron app runs from http://127.0.0.1:43124, but the backend runs on port 5000.
 try {
-  if (!localStorage.getItem("efms_server_url")) {
-    localStorage.setItem("efms_server_url", "https://efms-kk.vercel.app");
-  }
+  localStorage.setItem("efms_server_url", "http://localhost:5000");
 } catch (e) {}
+
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("electronAPI", {
+  fetch: async (url, options) => {
+    const result = await ipcRenderer.invoke("fetch-data", { url, options });
+    return result;
+  },
+});

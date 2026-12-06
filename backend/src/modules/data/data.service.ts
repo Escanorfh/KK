@@ -1,8 +1,10 @@
+import * as fs from "fs";
+import * as path from "path";
 import * as XLSX from "xlsx";
 import type { WorkStatus, WorkType, Condition } from "@prisma/client";
 import prisma from "../../config/prisma";
-import { managersProjects, managersSectors, normalizeArabic } from "../../utils/managers";
-import { ensureSectorLink, syncSectorsForProject } from "../sectors/sector.service";
+import { ManagersApiError } from "../../utils/managers";
+import { ensureSectorLink } from "../sectors/sector.service";
 import { withDbRetry } from "../../utils/db";
 import {
   buildImportedSnapshot,
@@ -17,7 +19,7 @@ import {
   normHeader as norm,
   type DailyLogSnapshot,
 } from "./excelImport";
-import { DAILYLOG_CSV_HEADERS, buildDailyLogExportRow } from "../dailylogs/dailylogExport";
+import { DAILYLOG_CSV_HEADERS, buildDailyLogExportRow, dailyLogRecordNo, fmtDateMdY } from "../dailylogs/dailylogExport";
 
 function fail(message: string, status: number): never {
   throw Object.assign(new Error(message), { status });
@@ -524,6 +526,202 @@ export async function exportEntity(entity: Entity): Promise<{ buffer: Buffer; fi
   const wb = sheetFromAoa(aoa);
   const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
   return { buffer, filename: `${entity}-${today}.xlsx` };
+}
+
+/**
+ * تصدير كل جداول التطبيق إلى ملف SQLite واحد مع كشف الأخطاء لكل صف.
+ * يعيد { buffer, filename, errors } حيث errors تحتوي على صفوف تعذر تصديرها مع سبب الفشل.
+ */
+export interface SqliteExportRowError {
+  table: string;
+  row: number;
+  primaryKey?: string;
+  error: string;
+}
+
+export interface SqliteExportResult {
+  buffer: Buffer;
+  filename: string;
+  errors: SqliteExportRowError[];
+}
+
+export async function exportSqlite(): Promise<SqliteExportResult> {
+  const initSqlJs = await import("sql.js");
+  const { default: initDb } = initSqlJs;
+
+  const DB = await initDb();
+  const errors: SqliteExportRowError[] = [];
+
+  // إنشاء الجداول بنفس أسماء الأعمدة المستخدمة في التصدير إلى Excel
+  DB.run(`
+    CREATE TABLE IF NOT EXISTS المشاريع (
+      الكود TEXT,
+      الاسم TEXT,
+      الوصف TEXT,
+      "عدد المعدات" INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS المعدات (
+      الكود TEXT,
+      الاسم TEXT,
+      المشروع TEXT,
+      القطاع TEXT,
+      "تاريخ الإضافة" TEXT
+    );
+    CREATE TABLE IF NOT EXISTS "السجل اليومي" (
+      التاريخ TEXT,
+      "كود المعدة" TEXT,
+      "العداد النهاية" TEXT,
+      "ساعات التشغيل" TEXT,
+      الديزل TEXT,
+      "نوع الإنتاجية" TEXT,
+      "عدد الإنتاجية" TEXT,
+      الحالة TEXT,
+      "ملاحظة الحالة" TEXT,
+      ملاحظات TEXT
+    );
+    CREATE TABLE IF NOT EXISTS "أوامر الشغل" (
+      "رقم أمر الشغل" TEXT,
+      التاريخ TEXT,
+      "تاريخ الانتهاء" TEXT,
+      "كود المعدة" TEXT,
+      "نوع الأمر" TEXT,
+      "نوع الصيانة" TEXT,
+      الورشة TEXT,
+      العداد TEXT,
+      "كم العداد" TEXT,
+      الحالة TEXT,
+      "نوع العمل" TEXT,
+      "وصف العطل" TEXT,
+      الإجراء TEXT,
+      ملاحظات TEXT,
+      الأصناف TEXT
+    );
+    CREATE TABLE IF NOT EXISTS "مواعيد الأصناف" (
+      "كود المعدة" TEXT,
+      الصنف TEXT,
+      الفترة TEXT,
+      الوحدة TEXT,
+      ملاحظات TEXT
+    );
+    CREATE TABLE IF NOT EXISTS المستخدمون (
+      الاسم TEXT,
+      البريد TEXT,
+      الدور TEXT,
+      مفعل TEXT,
+      "تاريخ الإضافة" TEXT
+    );
+  `);
+
+  const stmt = (table: string, cols: string[]) => {
+    const placeholders = cols.map(() => "?").join(", ");
+    const colList = cols.map((c) => `"${c}"`).join(", ");
+    return DB.prepare(`INSERT INTO "${table}" (${colList}) VALUES (${placeholders})`);
+  };
+
+  const insertRows = async (
+    table: string,
+    cols: string[],
+    rows: unknown[][],
+    getPk?: (r: unknown[]) => string | undefined
+  ) => {
+    const s = stmt(table, cols);
+    for (let i = 0; i < rows.length; i++) {
+      try {
+        s.run(rows[i]);
+        s.finalize?.(); // तैयार للصف التالي — sql.js يسمح بإعادة تشغيل نفس البيان
+      } catch (err: any) {
+        errors.push({
+          table,
+          row: i + 2, // صف البيانات يبدأ من الصف 2 (الصف 1 هو الرؤوس)
+          primaryKey: getPk?.(rows[i]),
+          error: err?.message ?? String(err),
+        });
+      } finally {
+        // لا ننهي البيان هنا لأننا نعيد استخدامه — لكن sql.js يدعم إعادة التشغيل
+      }
+    }
+    s.finalize();
+  };
+
+  // المشاريع
+  const projects = await prisma.project.findMany({
+    include: { _count: { select: { equipment: true } } },
+    orderBy: { id: "asc" },
+  });
+  const projectRows = projects.map((p) => [p.code ?? "", p.name, p.description ?? "", p._count.equipment]);
+  await insertRows("المشاريع", ["الكود", "الاسم", "الوصف", "عدد المعدات"], projectRows, (r) => String(r[0] || r[1]));
+
+  // المعدات
+  const eqs = await prisma.equipment.findMany({
+    include: { project: true, sector: true },
+    orderBy: { id: "asc" },
+  });
+  const equipmentRows = eqs.map((e) => [e.code, e.name, e.project?.name ?? "", e.sector?.name ?? "", fmtDate(e.createdAt)]);
+  await insertRows("المعدات", ["الكود", "الاسم", "المشروع", "القطاع", "تاريخ الإضافة"], equipmentRows, (r) => String(r[0] || r[1]));
+
+  // السجل اليومي
+  const logs = await prisma.dailyLog.findMany({
+    include: { equipment: { include: { project: true } } },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+  });
+  const dailyLogRows = logs.map((l) => [
+    fmtDate(l.date),
+    l.equipment.code,
+    l.endMeter ?? "",
+    l.operatingHours ?? "",
+    l.diesel ?? "",
+    l.productivityType ?? "",
+    l.productivityCount ?? "",
+    l.condition ? CONDITION_AR[l.condition] : "",
+    l.conditionNote ?? "",
+    l.notes ?? "",
+  ]);
+  await insertRows("السجل اليومي", ["التاريخ", "كود المعدة", "العداد النهاية", "ساعات التشغيل", "الديزل", "نوع الإنتاجية", "عدد الإنتاجية", "الحالة", "ملاحظة الحالة", "ملاحظات"], dailyLogRows);
+
+  // أوامر الشغل
+  const orders = await prisma.maintenance.findMany({
+    include: { equipment: true, workParts: { orderBy: { id: "asc" } } },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+  });
+  const maintenanceRows = orders.map((o) => [
+    o.workOrderNo ?? "",
+    fmtDate(o.date),
+    o.endDate ? fmtDate(o.endDate) : "",
+    o.equipment.code,
+    o.orderType ?? "",
+    o.maintenanceType ?? "",
+    o.workshop ?? "",
+    o.meterReading ?? "",
+    o.kmMeter ?? "",
+    STATUS_AR[o.status] ?? o.status,
+    WORKTYPE_AR[o.workType] ?? o.workType,
+    o.description ?? "",
+    o.action ?? "",
+    o.notes ?? "",
+    partsToCell(o.workParts),
+  ]);
+  await insertRows("أوامر الشغل", ["رقم أمر الشغل", "التاريخ", "تاريخ الانتهاء", "كود المعدة", "نوع الأمر", "نوع الصيانة", "الورشة", "العداد", "كم العداد", "الحالة", "نوع العمل", "وصف العطل", "الإجراء", "ملاحظات", "الأصناف"], maintenanceRows, (r) => String(r[0] || r[3]));
+
+  // مواعيد الأصناف
+  const schedules = await prisma.partSchedule.findMany({
+    include: { equipment: true },
+    orderBy: [{ equipmentId: "asc" }, { id: "asc" }],
+  });
+  const partScheduleRows = schedules.map((s) => [s.equipment.code, s.partName, s.interval, s.unit, s.notes ?? ""]);
+  await insertRows("مواعيد الأصناف", ["كود المعدة", "الصنف", "الفترة", "الوحدة", "ملاحظات"], partScheduleRows);
+
+  // المستخدمون
+  const users = await prisma.user.findMany({ orderBy: { id: "asc" } });
+  const userRows = users.map((u) => [u.name, u.email, u.role, u.active ? "نعم" : "لا", fmtDate(u.createdAt)]);
+  await insertRows("المستخدمون", ["الاسم", "البريد", "الدور", "مفعل", "تاريخ الإضافة"], userRows);
+
+  // تصدير قاعدة البيانات في الذاكرة إلى Buffer
+  const today = fmtDate(new Date());
+  const data = DB.export();
+  const buffer = Buffer.from(data);
+  const filename = `sarf-export-${today}.sqlite`;
+
+  return { buffer, filename, errors };
 }
 
 export async function importEntity(
@@ -1785,136 +1983,24 @@ export interface ManagersSectorsSyncSummary {
 }
 
 /**
- * جلب كل مشاريع نظام المدرين (/requisitions/projects) ومزامنتها مع المشاريع المحلية:
- * المطابقة بالكود أولًا ثم بالاسم (بعد التطبيع العربي) — المشروع الموجود بيتحدّث واللي مش موجود بيتعمل جديد.
- * والقطاعات بتتجلب من /requisitions/sectors وبتترابط بكل المشاريع (انظر syncSectorsForProject)،
- * لأن معرّف القطاع ده هو اللي بيتبعت كـ room_id في طلبات الاحتياج.
- * لو حصل أي تغيير بيتتسجّل في سجل الاستيراد عشان يظهر في «إدارة البيانات» ويتمكّن ROOT من حذفه.
+ * جلب مشاريع نظام المدرين — ملغى.
+ * المشاريع تُستورد الآن من شيت Excel (تبويب اليوم) فقط.
+ * تُحتفظ بالدالة للمرجع؛ أي استدعاء مباشر يُرجع خطأ 410.
  */
 export async function syncProjectsFromManagers(): Promise<ManagersProjectsSyncResult> {
-  const remote = await managersProjects(true);
-  const result: ManagersProjectsSyncResult = {
-    fetched: remote.length,
-    created: 0,
-    updated: 0,
-    unchanged: 0,
-    sectors: { created: 0, linked: 0, unchanged: 0, skipped: 0, stale: 0, error: null },
-  };
-  const createdIds: number[] = [];
-
-  // القطاعات بتيجي من /requisitions/sectors — دي القطاعات المصرّح بها للتوكن
-  // ومعرّفها هو اللي يتبعت كـ room_id عند إنشاء طلب احتياج.
-  let remoteRooms: { id: number; title: string }[] | null = null;
-  try {
-    const sectors = await managersSectors(true);
-    remoteRooms = sectors.map((sector) => ({ id: sector.id, title: sector.name }));
-  } catch (err) {
-    result.sectors.error = err instanceof Error ? err.message : String(err);
-  }
-
-  const local = await prisma.project.findMany({ select: { id: true, code: true, name: true } });
-  const byCode = new Map<string, (typeof local)[number]>();
-  const byName = new Map<string, (typeof local)[number]>();
-  for (const p of local) {
-    if (p.code) byCode.set(p.code.trim().toLowerCase(), p);
-    const n = normalizeArabic(p.name).replace(/\s+/g, "");
-    if (n && !byName.has(n)) byName.set(n, p);
-  }
-
-  for (const r of remote) {
-    const remoteName = normalizeArabic(r.title).replace(/\s+/g, "");
-    const match =
-      (r.code ? byCode.get(r.code.trim().toLowerCase()) : undefined) ??
-      (remoteName ? byName.get(remoteName) : undefined);
-
-    let localId: number;
-    if (!match) {
-      const made = await prisma.project.create({ data: { code: r.code, name: r.title } });
-      createdIds.push(made.id);
-      result.created++;
-      localId = made.id;
-      if (r.code) byCode.set(r.code.trim().toLowerCase(), made);
-      if (remoteName && !byName.has(remoteName)) byName.set(remoteName, made);
-    } else {
-      localId = match.id;
-      const data: { name?: string; code?: string | null } = {};
-      if (match.name !== r.title) data.name = r.title;
-      if (r.code && match.code !== r.code) {
-        // الكود عليه قيد فريد محليًا — لو مشغول من مشروع تاني نكتفي بتحديث الاسم
-        const owner = await prisma.project.findUnique({ where: { code: r.code }, select: { id: true } });
-        if (!owner || owner.id === match.id) data.code = r.code;
-      }
-      if (Object.keys(data).length > 0) {
-        await prisma.project.update({ where: { id: match.id }, data });
-        result.updated++;
-      } else {
-        result.unchanged++;
-      }
-    }
-
-    // مزامنة القطاعات ما توقّفش مزامنة المشاريع: أي فشل بيتبلّغ في النتيجة ونكمّل
-    if (remoteRooms) {
-      try {
-        const sectors = await syncSectorsForProject(localId, remoteRooms);
-        result.sectors.created += sectors.created;
-        result.sectors.linked += sectors.linked;
-        result.sectors.unchanged += sectors.unchanged;
-        result.sectors.skipped += sectors.skipped.length;
-        result.sectors.stale += sectors.stale.length;
-      } catch (err) {
-        result.sectors.error = err instanceof Error ? err.message : String(err);
-      }
-    }
-  }
-
-  if (result.created > 0 || result.updated > 0 || result.sectors.created > 0 || result.sectors.linked > 0) {
-    await prisma.importLog.create({
-      data: {
-        entity: "projects",
-        fileName: "نظام المدرين",
-        sheetName: `مزامنة تلقائية للمشاريع والقطاعات (${result.sectors.created} قطاع جديد)`,
-        created: result.created,
-        updated: result.updated,
-        skipped: 0,
-        createdIds,
-      },
-    });
-  }
-  return result;
+  throw new ManagersApiError(
+    "هذه الخدمة ملغاة: المشاريع لا تُجلب من نظام المدرين بعد الآن. يُستورد المشروع من ملف Excel (تبويب اليوم) فقط.",
+    410
+  );
 }
 
-const envSyncInterval = Number(process.env.PROJECTS_SYNC_INTERVAL_MIN);
-const PROJECTS_SYNC_INTERVAL_MS =
-  (Number.isFinite(envSyncInterval) && envSyncInterval > 0 ? envSyncInterval : 60) * 60 * 1000;
-
 /**
- * مزامنة تلقائية لمشاريع نظام المدرين: تشتغل مرة عند تشغيل السيرفر ثم كل ساعة —
- * بتشتغل في الخلفية وما بتوقفش السيرفر لو نظام المدرين مغلّق (بتتسجّل محاولة فاشلة ونستنى اللفة الجاية).
+ * مزامنة تلقائية لمشاريع نظام المدرين — ملغاة.
+ * المشاريع تُستورد من شيت Excel (تبويب اليوم) فقط، ولا يوجد جلب تلقائي من نظام المدرين.
  */
-export function startProjectsAutoSync(intervalMs = PROJECTS_SYNC_INTERVAL_MS) {
-  const run = async () => {
-    try {
-      const result = await withDbRetry(() => syncProjectsFromManagers());
-      console.log(
-        `[projects-sync] ${result.fetched} مشروع من نظام المدرين — ${result.created} جديد، ${result.updated} تحديث، ${result.unchanged} بدون تغيير | قطاعات: ${result.sectors.created} جديد، ${result.sectors.linked} ربط، ${result.sectors.unchanged} موجود${
-          result.sectors.error ? ` | فشل: ${result.sectors.error}` : ""
-        }`
-      );
-    } catch (err) {
-      console.warn(
-        `[projects-sync] تعذّرت مزامنة المشاريع من نظام المدرين: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
-  };
-  // تأخير بسيط عن الإقلاع عشان القاعدة تستيقظ والسيرفر يفتح أوّلًا
-  const boot = setTimeout(run, 15_000);
-  boot.unref?.();
-  const timer = setInterval(run, intervalMs);
-  timer.unref?.();
-  return () => {
-    clearTimeout(boot);
-    clearInterval(timer);
-  };
+export function startProjectsAutoSync(): void {
+  // لا شيء: خدمة جلب المشاريع من نظام المدرين ملغاة.
+  console.log("[projects-sync] ملغاة — المشاريع تُستورد من ملف Excel (تبويب اليوم) فقط.");
 }
 
 export async function stats() {
@@ -1941,4 +2027,141 @@ export async function stats() {
     faults,
     users,
   };
+}
+
+export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: Buffer; filename: string }> {
+  const project = await prisma.project.findUnique({ where: { id: projectId } });
+  if (!project) throw Object.assign(new Error("المشروع غير موجود"), { status: 404 });
+
+  const templatePath = path.join(process.cwd(), "templates", "BaseTemplate.xlsm");
+  const workbook = XLSX.readFile(templatePath, { bookVBA: true, cellStyles: true });
+
+  const logs = await prisma.dailyLog.findMany({
+    where: { projectId },
+    include: { equipment: { include: { project: true, sector: true } } },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+  });
+
+  const orders = await prisma.maintenance.findMany({
+    where: { projectId },
+    include: { equipment: true, workParts: true },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
+  });
+
+  // ===== شيت day (السجل اليومي) - 17 عمود حسب ABO QEER sheet2 =====
+  const daySheet = workbook.Sheets["day"];
+  if (!daySheet) throw Object.assign(new Error("الشيت 'day' غير موجود في القالب"), { status: 500 });
+
+  // كتابة الرؤوس في الصف 3 (index 2) إذا لم تكن موجودة
+  DAILYLOG_CSV_HEADERS.forEach((h, colIdx) => {
+    const cellRef = XLSX.utils.encode_cell({ r: 2, c: colIdx });
+    if (!daySheet[cellRef]) daySheet[cellRef] = { t: "s", v: h };
+  });
+
+  logs.forEach((log, i) => {
+    const rowIdx = 4 + i; // بداية البيانات من الصف 4
+    const recordNo = dailyLogRecordNo({
+      id: log.id,
+      projectCode: log.equipment.project?.code ?? project.code ?? "",
+    });
+
+    const row = [
+      recordNo,                                      // 0 م (رقم السجل)
+      log.equipment.code,                            // 1 كود المعدة
+      log.condition ? CONDITION_AR[log.condition] ?? log.condition : "", // 2 الصلاحية
+      log.operatingHours ?? "",                      // 3 ساعات التشغيل
+      log.endMeter ?? "",                            // 4 عداد الساعات
+      "",                                            // 5 عداد الكياومترات (غير متاح)
+      "",                                            // 6 اسم السائق (غير متاح)
+      "",                                            // 7 (عمود فارغ)
+      log.diesel ?? "",                              // 8 السولار
+      log.productivityCount ?? log.productivityType ?? "", // 9 الانتاجية
+      "",                                            // 10 (عمود فارغ)
+      log.notes ?? "",                               // 11 ملاحظات
+      "",                                            // 12 الساعة (غير متاح)
+      "",                                            // 13 الكيلو (غير متاح)
+      log.equipment.project?.name || log.equipment.project?.code || project.name, // 14 المشروع
+      fmtDateMdY(log.date),                          // 15 التاريخ (M/D/YYYY)
+      log.equipment.sector?.name || project.name || "", // 16 القطاع
+    ];
+
+    row.forEach((val, colIdx) => {
+      const cellRef = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+      daySheet[cellRef] = {
+        t: typeof val === "number" ? "n" : "s",
+        v: val === null || val === undefined ? "" : val,
+      };
+    });
+  });
+
+  // تحديث نطاق البيانات في شيت day
+  const lastDayRow = logs.length > 0 ? 3 + logs.length : 3;
+  const lastDayCol = DAILYLOG_CSV_HEADERS.length - 1;
+  daySheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastDayRow, c: lastDayCol } });
+
+  // ===== شيت work (أوامر الشغل) =====
+  const workSheet = workbook.Sheets["work"];
+  if (!workSheet) throw Object.assign(new Error("الشيت 'work' غير موجود في القالب"), { status: 500 });
+
+  const workHeaders = [
+    "رقم أمر الشغل",
+    "التاريخ",
+    "تاريخ الانتهاء",
+    "كود المعدة",
+    "نوع الأمر",
+    "نوع الصيانة",
+    "الورشة",
+    "العداد",
+    "كم العداد",
+    "الحالة",
+    "نوع العمل",
+    "وصف العطل",
+    "الإجراء",
+    "ملاحظات",
+    "الأصناف",
+  ];
+
+  workHeaders.forEach((h, colIdx) => {
+    const cellRef = XLSX.utils.encode_cell({ r: 2, c: colIdx });
+    if (!workSheet[cellRef]) workSheet[cellRef] = { t: "s", v: h };
+  });
+
+  orders.forEach((order, i) => {
+    const rowIdx = 4 + i;
+    const row = [
+      order.workOrderNo ?? "",                       // 0
+      fmtDateMdY(order.date),                        // 1
+      order.endDate ? fmtDateMdY(order.endDate) : "", // 2
+      order.equipment.code,                          // 3
+      order.orderType ?? "",                         // 4
+      order.maintenanceType ?? "",                   // 5
+      order.workshop ?? "",                          // 6
+      order.meterReading ?? "",                      // 7
+      order.kmMeter ?? "",                           // 8
+      STATUS_AR[order.status] ?? order.status,       // 9
+      WORKTYPE_AR[order.workType] ?? order.workType, // 10
+      order.description ?? "",                       // 11
+      order.action ?? "",                            // 12
+      order.notes ?? "",                             // 13
+      order.workParts?.map((p: { name: string; qty: number | null }) => `${p.name}:${p.qty}`).join(", ") ?? "", // 14
+    ];
+
+    row.forEach((val, colIdx) => {
+      const cellRef = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
+      workSheet[cellRef] = {
+        t: typeof val === "number" ? "n" : "s",
+        v: val === null || val === undefined ? "" : val,
+      };
+    });
+  });
+
+  const lastWorkRow = orders.length > 0 ? 3 + orders.length : 3;
+  const lastWorkCol = workHeaders.length - 1;
+  workSheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastWorkRow, c: lastWorkCol } });
+
+  // كتابة الملف كـ xlsm buffer مع الحفاظ على VBA
+  const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsm", bookVBA: true }) as Buffer;
+  const filename = `${project.name} NEW.xlsm`;
+
+  return { buffer, filename };
 }
