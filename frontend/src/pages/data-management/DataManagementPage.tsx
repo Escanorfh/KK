@@ -17,8 +17,9 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { cn, todayLocal } from "@/lib/utils";
-import { api, getApiError } from "@/lib/api";
+import { api, getApiError, isOfflineError } from "@/lib/api";
 import { queueWrite } from "@/lib/offline/queue";
+import { useAuth } from "@/context/AuthContext";
 import { readDailyLogPreview, extractTitleProjectSector } from "@/lib/excelImport";
 
 type ImportEntity = "projects" | "equipments" | "dailylogs" | "maintenance" | "partschedules";
@@ -229,6 +230,7 @@ export default function DataManagementPage() {
   const [sqliteExportErrors, setSqliteExportErrors] = useState<{ done: boolean; errorCount: number } | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const { activeProjectId, activeProjectName } = useAuth();
   const [lastResult, setLastResult] = useState<{ entity: string; result: ImportResult } | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const [sheetDialog, setSheetDialog] = useState<SheetDialog | null>(null);
@@ -280,6 +282,44 @@ export default function DataManagementPage() {
       toast.success("تم تنزيل الملف");
     } catch (err) {
       toast.error(getApiError(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // زر تصدير كارت «السجل اليومي»: يصدّر المشروع النشط المختار فقط (ملف المشروع XLSM)
+  const handleExportActiveDaily = async () => {
+    if (!activeProjectId) {
+      toast.error("اختر المشروع أولًا من شاشة اختيار المشروع أو من مبدّل المشروع بالأعلى");
+      return;
+    }
+    setBusy("export:dailylogs");
+    const projectName = activeProjectName || `مشروع ${activeProjectId}`;
+    try {
+      const res = await api.get(`/data/export-project/${activeProjectId}`, {
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${projectName} NEW.xlsm`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("تم تنزيل ملف المشروع النشط");
+    } catch (err) {
+      if (isOfflineError(err)) {
+        await queueWrite({
+          kind: "export-project",
+          method: "get",
+          url: `/data/export-project/${activeProjectId}`,
+          data: { projectName },
+        });
+        toast("تمت إضافة التصدير إلى قائمة الانتظار — سيتم عند عودة الاتصال", { icon: "📴" });
+      } else {
+        toast.error(getApiError(err));
+      }
     } finally {
       setBusy(null);
     }
@@ -645,7 +685,11 @@ export default function DataManagementPage() {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
-                  onClick={() => handleExport(card.entity)}
+                  onClick={() =>
+                    card.entity === "dailylogs"
+                      ? handleExportActiveDaily()
+                      : handleExport(card.entity)
+                  }
                   disabled={busy !== null}
                   className="flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-300 px-3 py-2 hover:bg-slate-50 transition-colors disabled:opacity-50"
                 >
