@@ -8,15 +8,6 @@ export interface ProjectInventoryItem {
   remaining: number;      // الرصيد المتبقي = initialBalance - consumed
 }
 
-interface StorageItem {
-  itemId: string;
-  itemName: string;
-  unit: string;
-  quantity: number;
-  storageId: string;
-  storageName: string;
-}
-
 interface StorageBalance {
   itemId: string;
   itemName: string;
