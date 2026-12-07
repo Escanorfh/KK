@@ -412,7 +412,7 @@ export default function DayPage() {
     setForm({
       id: rec.id,
       equipmentId: rec.equipmentId,
-      date: rec.date, // احتفظ بتاريخ السجل الأصلي لتجنب خطأ التكرار عند التعديل
+      date: rec.date.slice(0, 10), // احتفظ بتاريخ السجل الأصلي بصيغة YYYY-MM-DD
       code: rec.equipment.code,
       equipmentName: rec.equipment.name,
       projectId: rec.projectId ?? null,
@@ -442,7 +442,7 @@ export default function DayPage() {
     setForm({
       id: null,
       equipmentId: rec.equipmentId,
-      date: rec.date,
+      date: rec.date.slice(0, 10),
       code: rec.equipment.code,
       equipmentName: rec.equipment.name,
       projectId: rec.equipment.project?.id ?? null,
