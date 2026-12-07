@@ -32,6 +32,7 @@ import {
   trackingModeAppliesKm,
 } from "@/lib/utils";
 import { getApiError } from "@/lib/api";
+import { isQueued } from "@/lib/offline/queue";
 import { useAuth } from "@/context/AuthContext";
 import type { DailyLog, Equipment, EquipmentCategory, Fault, Maintenance, PartSchedule, TrackingMode } from "@/types";
 import {
@@ -270,6 +271,10 @@ export default function EquipmentPage() {
     setTrackingSaving(true);
     try {
       const updated = await updateEquipment(selected.id, payload);
+      if (isQueued(updated)) {
+        toast("تم حفظ التعديل على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        return;
+      }
       applyEquipmentUpdate(updated);
       if (!trackingModeAppliesHours(updated.trackingMode)) setResetHours("");
       if (!trackingModeAppliesKm(updated.trackingMode)) setResetKm("");
@@ -304,12 +309,19 @@ export default function EquipmentPage() {
 
     setResetSaving(true);
     try {
-      await createMeterReset(selected.id, {
+      const resetRes = await createMeterReset(selected.id, {
         date: resetDate,
         hours,
         km,
         notes: resetNotes.trim() || null,
       });
+      if (isQueued(resetRes)) {
+        setResetHours("");
+        setResetKm("");
+        setResetNotes("");
+        toast("تم حفظ التصفير على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        return;
+      }
       const resets = await listMeterResets(selected.id);
       setDetail((d) => (d ? { ...d, resets } : d));
       setResetHours("");

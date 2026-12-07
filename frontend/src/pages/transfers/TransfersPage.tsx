@@ -3,6 +3,7 @@ import toast from "react-hot-toast";
 import { Loader2, Plus, Search, Truck, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getApiError } from "@/lib/api";
+import { isQueued } from "@/lib/offline/queue";
 import {
   listTransfers,
   getTransferStats,
@@ -206,12 +207,15 @@ function CreateTransferModal({ onClose, onCreated }: { onClose: () => void; onCr
     }
     setSaving(true);
     try {
-      await createTransfer({
+      const res = await createTransfer({
         equipmentId: equipment.id,
         transferDate: date,
         reason: reason || null,
         notes: notes || null,
       });
+      if (isQueued(res)) {
+        toast("تم حفظ طلب النقل على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+      }
       onCreated();
     } catch (err) {
       toast.error(getApiError(err));

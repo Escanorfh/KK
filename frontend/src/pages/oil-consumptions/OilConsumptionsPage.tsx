@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { cn, formatDate, todayLocal } from "@/lib/utils";
 import { getApiError } from "@/lib/api";
+import { isQueued } from "@/lib/offline/queue";
 import { projectOptions } from "@/services/projects";
 import { lookupEquipment } from "@/services/equipments";
 import type { Project } from "@/types";
@@ -230,11 +231,19 @@ export default function OilConsumptionsPage() {
         notes: form.notes?.trim() || null,
       };
       if (editId) {
-        await updateOilConsumption(editId, payload);
-        toast.success("تم تعديل قيد الاستهلاك");
+        const res = await updateOilConsumption(editId, payload);
+        if (isQueued(res)) {
+          toast("تم حفظ التعديل على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        } else {
+          toast.success("تم تعديل قيد الاستهلاك");
+        }
       } else {
-        await createOilConsumption(payload);
-        toast.success("تم تسجيل الاستهلاك");
+        const res = await createOilConsumption(payload);
+        if (isQueued(res)) {
+          toast("تم حفظ قيد الاستهلاك على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        } else {
+          toast.success("تم تسجيل الاستهلاك");
+        }
       }
       setView("list");
       load();

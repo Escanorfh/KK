@@ -1,4 +1,5 @@
-import api, { getProjectScoped } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
+import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { PartSchedule } from "@/types";
 
 export type PartSchedulePayload = {
@@ -15,14 +16,36 @@ export async function listPartSchedules(equipmentId: number) {
   return data;
 }
 
-export async function createPartSchedule(payload: PartSchedulePayload) {
-  const { data } = await api.post<{ record: PartSchedule }>("/part-schedules", payload);
-  return data.record;
+export async function createPartSchedule(payload: PartSchedulePayload): Promise<PartSchedule | Queued> {
+  try {
+    const { data } = await api.post<{ record: PartSchedule }>("/part-schedules", payload);
+    return data.record;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `موعد تغيير صنف «${payload.partName}» — معدة رقم ${payload.equipmentId}`,
+      method: "post",
+      url: "/part-schedules",
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
-export async function updatePartSchedule(id: number, payload: Partial<PartSchedulePayload>) {
-  const { data } = await api.put<{ record: PartSchedule }>(`/part-schedules/${id}`, payload);
-  return data.record;
+export async function updatePartSchedule(id: number, payload: Partial<PartSchedulePayload>): Promise<PartSchedule | Queued> {
+  try {
+    const { data } = await api.put<{ record: PartSchedule }>(`/part-schedules/${id}`, payload);
+    return data.record;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `تحديث موعد تغيير صنف «${payload.partName ?? ""}»`,
+      method: "put",
+      url: `/part-schedules/${id}`,
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
 export async function deletePartSchedule(id: number) {

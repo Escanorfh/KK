@@ -1,4 +1,5 @@
-import api, { getProjectScoped } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
+import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { Paginated } from "@/types";
 
 export interface Transfer {
@@ -32,9 +33,20 @@ export async function getTransferStats() {
   const data = await getProjectScoped<{ total: number; pending: number; approved: number; completed: number; rejected: number }>("/transfers/stats");
   return data;
 }
-export async function createTransfer(payload: Record<string, unknown>) {
-  const { data } = await api.post<Transfer>("/transfers", payload);
-  return data;
+export async function createTransfer(payload: Record<string, unknown>): Promise<Transfer | Queued> {
+  try {
+    const { data } = await api.post<Transfer>("/transfers", payload);
+    return data;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `نقل معدة رقم ${String(payload.equipmentId ?? "؟")}`,
+      method: "post",
+      url: "/transfers",
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 export async function approveTransfer(id: number, payload: Record<string, unknown>) {
   const { data } = await api.post<Transfer>(`/transfers/${id}/approve`, payload);

@@ -1,4 +1,5 @@
-import api, { getProjectScoped } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
+import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { Equipment, EquipmentCategory, Paginated, TrackingMode } from "@/types";
 
 export async function lookupEquipment(code: string) {
@@ -53,12 +54,23 @@ export interface RegisterEquipmentResponse {
 }
 
 /** ROOT-only: تسجيل معدة جديدة مع المشروع والقطاع وآخر قراءة للعداد. */
-export async function registerEquipment(payload: RegisterEquipmentPayload) {
-  const { data } = await api.post<RegisterEquipmentResponse>(
-    "/equipments/register",
-    payload
-  );
-  return data;
+export async function registerEquipment(payload: RegisterEquipmentPayload): Promise<RegisterEquipmentResponse | Queued> {
+  try {
+    const { data } = await api.post<RegisterEquipmentResponse>(
+      "/equipments/register",
+      payload
+    );
+    return data;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `تسجيل معدة جديدة «${payload.code}»`,
+      method: "post",
+      url: "/equipments/register",
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
 /** الرقم التسلسلي القادم للمشروع — يُعرض في صفحة التسجيل قبل الحفظ. */
@@ -86,9 +98,20 @@ export async function updateEquipment(
     trackingMode: TrackingMode;
     trackingModeConfirmed: boolean;
   }>
-) {
-  const { data } = await api.put<Equipment>(`/equipments/${id}`, payload);
-  return data;
+): Promise<Equipment | Queued> {
+  try {
+    const { data } = await api.put<Equipment>(`/equipments/${id}`, payload);
+    return data;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `تعديل المعدة رقم ${id}`,
+      method: "put",
+      url: `/equipments/${id}`,
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
 export async function listCategories() {
@@ -172,9 +195,20 @@ export async function listMeterResets(equipmentId: number) {
 export async function createMeterReset(
   equipmentId: number,
   payload: { date: string; hours?: number | null; km?: number | null; notes?: string | null }
-) {
-  const { data } = await api.post<MeterReset>(`/equipments/${equipmentId}/meter-resets`, payload);
-  return data;
+): Promise<MeterReset | Queued> {
+  try {
+    const { data } = await api.post<MeterReset>(`/equipments/${equipmentId}/meter-resets`, payload);
+    return data;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `تصفير عداد معدة رقم ${equipmentId} (${payload.date})`,
+      method: "post",
+      url: `/equipments/${equipmentId}/meter-resets`,
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
 export interface EquipmentAssignment {

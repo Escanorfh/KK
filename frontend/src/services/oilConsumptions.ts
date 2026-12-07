@@ -1,4 +1,5 @@
-import api, { getProjectScoped } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
+import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { Paginated } from "@/types";
 
 export type OilType = "ENGINE" | "HYDRAULIC" | "STEERING" | "GEARBOX" | "OTHER";
@@ -104,14 +105,36 @@ export async function getOilConsumptionSummary(
   return data;
 }
 
-export async function createOilConsumption(payload: OilConsumptionPayload) {
-  const { data } = await api.post<{ record: OilConsumption }>("/oil-consumptions", payload);
-  return data.record;
+export async function createOilConsumption(payload: OilConsumptionPayload): Promise<OilConsumption | Queued> {
+  try {
+    const { data } = await api.post<{ record: OilConsumption }>("/oil-consumptions", payload);
+    return data.record;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `قيد استهلاك زيت — معدة رقم ${payload.equipmentId} (${payload.date})`,
+      method: "post",
+      url: "/oil-consumptions",
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
-export async function updateOilConsumption(id: number, payload: Partial<OilConsumptionPayload>) {
-  const { data } = await api.put<{ record: OilConsumption }>(`/oil-consumptions/${id}`, payload);
-  return data.record;
+export async function updateOilConsumption(id: number, payload: Partial<OilConsumptionPayload>): Promise<OilConsumption | Queued> {
+  try {
+    const { data } = await api.put<{ record: OilConsumption }>(`/oil-consumptions/${id}`, payload);
+    return data.record;
+  } catch (err) {
+    if (!isOfflineError(err)) throw err;
+    await queueWrite({
+      kind: `تحديث قيد استهلاك زيت — معدة رقم ${payload.equipmentId ?? "؟"}`,
+      method: "put",
+      url: `/oil-consumptions/${id}`,
+      data: payload,
+    });
+    return { queued: true };
+  }
 }
 
 export async function deleteOilConsumption(id: number) {

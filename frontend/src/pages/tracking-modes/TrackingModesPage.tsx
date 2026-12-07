@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn, TRACKING_MODE_LABELS, TRACKING_MODE_CLS } from "@/lib/utils";
 import { getApiError } from "@/lib/api";
+import { isQueued } from "@/lib/offline/queue";
 import type { EquipmentCategory, TrackingMode } from "@/types";
 import {
   listCategories,
@@ -90,7 +91,11 @@ export default function TrackingModesPage() {
   ) => {
     setSavingId(row.equipmentId);
     try {
-      await updateEquipment(row.equipmentId, payload);
+      const res = await updateEquipment(row.equipmentId, payload);
+      if (isQueued(res)) {
+        toast("تم حفظ التعديل على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        return;
+      }
       toast.success("تم حفظ إعدادات وضع التتبع");
       await load();
     } catch (err) {

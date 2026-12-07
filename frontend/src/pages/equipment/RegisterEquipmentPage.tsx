@@ -20,6 +20,7 @@ import {
   trackingModeAppliesKm,
 } from "@/lib/utils";
 import { getApiError, getApiFieldErrors } from "@/lib/api";
+import { isQueued } from "@/lib/offline/queue";
 import type { EquipmentCategory, TrackingMode } from "@/types";
 import {
   listCategories,
@@ -313,10 +314,15 @@ export default function RegisterEquipmentPage() {
         meterHours: hours,
         meterKm: km,
       });
-      setSuccess(result);
-      if (result.categoryCreated) refreshCategories();
-      toast.success(`تمت إضافة المعدة ${result.equipment.code}`);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (isQueued(result)) {
+        toast("تم حفظ المعدة على الجهاز — ستُنشأ في السيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        resetForm();
+      } else {
+        setSuccess(result);
+        if (result.categoryCreated) refreshCategories();
+        toast.success(`تمت إضافة المعدة ${result.equipment.code}`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     } catch (err) {
       if (!applyApiErrors(err)) setError(getApiError(err));
     } finally {

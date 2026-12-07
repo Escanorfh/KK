@@ -462,11 +462,19 @@ export default function WorkPage() {
     setSchedSavingId(row.id);
     try {
       if (row.id > 0) {
-        await updatePartSchedule(row.id, payload);
-        toast.success("تم تحديث موعد التغيير");
+        const res = await updatePartSchedule(row.id, payload);
+        if (isQueued(res)) {
+          toast("تم حفظ التعديل على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        } else {
+          toast.success("تم تحديث موعد التغيير");
+        }
       } else {
-        await createPartSchedule(payload);
-        toast.success("تمت إضافة موعد التغيير");
+        const res = await createPartSchedule(payload);
+        if (isQueued(res)) {
+          toast("تم حفظ موعد التغيير على الجهاز — سيُرسل للسيرفر تلقائيًا عند عودة الاتصال", { icon: "📴" });
+        } else {
+          toast.success("تمت إضافة موعد التغيير");
+        }
       }
       await reloadSchedules(form.equipmentId);
     } catch (err) {

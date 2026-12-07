@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { Save, Loader2, Plus, FilePlus2, Copy, Search, AlertTriangle, CheckCircle2, CalendarOff, X } from "lucide-react";
 import { cn, todayLocal, toNumberOrNull, formatDate, CONDITION_LABELS, TRACKING_MODE_LABELS, trackingModeAppliesHours } from "@/lib/utils";
-import { getApiError, getApiFieldErrors } from "@/lib/api";
+import { getApiError, getApiFieldErrors, isOfflineError } from "@/lib/api";
 import { isQueued } from "@/lib/offline/queue";
 import { lookupEquipment, createEquipment, getLastMeter, type LastMeter } from "@/services/equipments";
 import { saveDailyLog, listDailyLogs, listAllDailyLogs, productivityTypes } from "@/services/dailylogs";
@@ -565,7 +565,11 @@ export default function DayPage() {
       setNewEqProject("");
       toast.success("تم تسجيل المعدة الجديدة");
     } catch (err) {
-      toast.error(getApiError(err));
+      if (isOfflineError(err)) {
+        toast.error("لا يوجد اتصال بالسيرفر — تسجيل معدة جديدة يتطلب اتصالًا. يمكنك تسجيل اليوم على معدات موجودة ثم إعادة المحاولة");
+      } else {
+        toast.error(getApiError(err));
+      }
     } finally {
       setCreatingEq(false);
     }
