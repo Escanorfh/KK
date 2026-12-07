@@ -5,6 +5,7 @@ declare global {
     interface Request {
       user?: { id: number; role: Role; name: string };
       scope?: number[] | null;
+      activeProjectId?: number | null;
     }
   }
 }

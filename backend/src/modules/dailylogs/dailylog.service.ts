@@ -178,8 +178,11 @@ async function assertNoMissingDay(equipmentId: number, date: Date) {
   );
 }
 
-export async function save(input: SaveInput, userId: number) {
+export async function save(input: SaveInput, userId: number, scope?: number[] | null) {
   const equipment = await ensureEquipment(input.equipmentId);
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
+  }
   assertHoursAllowed(equipment, input);
   const date = toDate(input.date);
   const provided = (input as {
@@ -237,7 +240,7 @@ export async function save(input: SaveInput, userId: number) {
   }
 
   if (input.id) {
-    return update(input.id, input, userId);
+    return update(input.id, input, userId, scope);
   }
 
   const sameDay = await prisma.dailyLog.findUnique({
@@ -392,14 +395,24 @@ export async function createApproved(
   return { record, updated: false };
 }
 
-export async function update(id: number, input: Partial<SaveInput>, userId: number) {
+export async function update(id: number, input: Partial<SaveInput>, userId: number, scope?: number[] | null) {
   const existing = await prisma.dailyLog.findUnique({ where: { id } });
   if (!existing) {
     throw Object.assign(new Error("السجل غير موجود"), { status: 404 });
   }
 
+  if (scope) {
+    const existingEq = await prisma.equipment.findUnique({ where: { id: existing.equipmentId }, select: { projectId: true } });
+    if (existingEq && (existingEq.projectId == null || !scope.includes(existingEq.projectId))) {
+      throw Object.assign(new Error("السجل غير مصرح به"), { status: 404 });
+    }
+  }
+
   const equipmentId = input.equipmentId ?? existing.equipmentId;
   const equipment = await ensureEquipment(equipmentId);
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
+  }
   assertHoursAllowed(equipment, input);
 
   const date = input.date ? toDate(input.date) : existing.date;
@@ -657,10 +670,16 @@ export async function exportRows(params: Omit<ListParams, "page" | "pageSize">) 
   return "\uFEFF" + lines.join("\r\n");
 }
 
-export async function get(id: number) {
+export async function get(id: number, scope?: number[] | null) {
   const record = await prisma.dailyLog.findUnique({ where: { id }, include });
   if (!record) {
     throw Object.assign(new Error("السجل غير موجود"), { status: 404 });
+  }
+  if (scope) {
+    const eq = await prisma.equipment.findUnique({ where: { id: record.equipmentId }, select: { projectId: true } });
+    if (eq && (eq.projectId == null || !scope.includes(eq.projectId))) {
+      throw Object.assign(new Error("السجل غير مصرح به"), { status: 404 });
+    }
   }
   return record;
 }

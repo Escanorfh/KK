@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { getProjectScoped } from "@/lib/api";
 import type { Equipment, EquipmentCategory, Paginated, TrackingMode } from "@/types";
 
 export async function lookupEquipment(code: string) {
@@ -143,7 +143,7 @@ export interface TrackingReview {
 }
 
 export async function getTrackingReview() {
-  const { data } = await api.get<TrackingReview>("/equipments/tracking-review");
+  const data = await getProjectScoped<TrackingReview>("/equipments/tracking-review");
   return data;
 }
 
@@ -165,7 +165,7 @@ export interface MeterReset {
 }
 
 export async function listMeterResets(equipmentId: number) {
-  const { data } = await api.get<MeterReset[]>(`/equipments/${equipmentId}/meter-resets`);
+  const data = await getProjectScoped<MeterReset[]>(`/equipments/${equipmentId}/meter-resets`);
   return data;
 }
 
@@ -191,12 +191,12 @@ export interface EquipmentAssignment {
 }
 
 export async function listAssignments(equipmentId: number) {
-  const { data } = await api.get<EquipmentAssignment[]>(`/equipments/${equipmentId}/assignments`);
+  const data = await getProjectScoped<EquipmentAssignment[]>(`/equipments/${equipmentId}/assignments`);
   return data;
 }
 
 export async function listEquipments(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<Equipment>>("/equipments", { params });
+  const data = await getProjectScoped<Paginated<Equipment>>("/equipments", { params });
   return data;
 }
 
@@ -207,7 +207,7 @@ export interface LastMeter {
 }
 
 export async function getLastMeter(equipmentId: number, before?: string) {
-  const { data } = await api.get<LastMeter | null>(`/equipments/${equipmentId}/last-meter`, {
+  const data = await getProjectScoped<LastMeter | null>(`/equipments/${equipmentId}/last-meter`, {
     params: before ? { before } : {},
   });
   return data;

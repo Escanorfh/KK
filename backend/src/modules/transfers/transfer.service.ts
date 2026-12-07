@@ -15,13 +15,14 @@ const include = {
   reviewedBy: { select: { id: true, name: true } },
 };
 
-export async function stats() {
+export async function stats(scope?: number[] | null) {
+  const baseWhere: any = scope ? { OR: [{ fromProjectId: { in: scope } }, { toProjectId: { in: scope } }] } : {};
   const [total, pending, approved, completed, rejected] = await Promise.all([
-    prisma.equipmentTransfer.count(),
-    prisma.equipmentTransfer.count({ where: { status: "PENDING" } }),
-    prisma.equipmentTransfer.count({ where: { status: "APPROVED" } }),
-    prisma.equipmentTransfer.count({ where: { status: "COMPLETED" } }),
-    prisma.equipmentTransfer.count({ where: { status: "REJECTED" } }),
+    prisma.equipmentTransfer.count({ where: baseWhere }),
+    prisma.equipmentTransfer.count({ where: { ...baseWhere, status: "PENDING" } }),
+    prisma.equipmentTransfer.count({ where: { ...baseWhere, status: "APPROVED" } }),
+    prisma.equipmentTransfer.count({ where: { ...baseWhere, status: "COMPLETED" } }),
+    prisma.equipmentTransfer.count({ where: { ...baseWhere, status: "REJECTED" } }),
   ]);
   return { total, pending, approved, completed, rejected };
 }
@@ -40,15 +41,18 @@ export async function list(params: { q?: string; status?: string; projectId?: nu
   return { data, total, page: params.page, pageSize: params.pageSize };
 }
 
-export async function get(id: number) {
+export async function get(id: number, scope?: number[] | null) {
   const r = await prisma.equipmentTransfer.findUnique({ where: { id }, include });
   if (!r) fail("عملية النقل غير موجودة", 404);
+  const allowed = !scope || (r.fromProjectId != null && scope.includes(r.fromProjectId)) || (r.toProjectId != null && scope.includes(r.toProjectId));
+  if (!allowed) fail("عملية النقل غير مصرح بها", 404);
   return r;
 }
 
-export async function create(data: { equipmentId: number; transferDate: string; reason?: string | null; notes?: string | null }, userId: number) {
+export async function create(data: { equipmentId: number; transferDate: string; reason?: string | null; notes?: string | null }, userId: number, scope?: number[] | null) {
   const equipment = await prisma.equipment.findUnique({ where: { id: data.equipmentId } });
   if (!equipment) fail("المعدة غير موجودة", 404);
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) fail("المعدة غير مصرح بها", 404);
 
   // Prevent duplicate pending transfers for the same equipment
   const existing = await prisma.equipmentTransfer.findFirst({ where: { equipmentId: data.equipmentId, status: "PENDING" } });
@@ -98,12 +102,17 @@ export async function create(data: { equipmentId: number; transferDate: string; 
  * resolver (`resolveEquipmentAssignmentAtDate`) places the transfer at the
  * moment it actually happened. It no longer schedules anything.
  */
-export async function approve(id: number, userId: number, data: { toProjectId: number; toSectorId?: number | null }) {
+export async function approve(id: number, userId: number, data: { toProjectId: number; toSectorId?: number | null }, scope?: number[] | null) {
   const executedAt = new Date(); // server-side execution timestamp
 
   const record = await prisma.$transaction(async (tx) => {
     const existing = await tx.equipmentTransfer.findUnique({ where: { id } });
     if (!existing) fail("عملية النقل غير موجودة", 404);
+    const transferInScope =
+      !scope ||
+      (existing.fromProjectId != null && scope.includes(existing.fromProjectId)) ||
+      (existing.toProjectId != null && scope.includes(existing.toProjectId));
+    if (!transferInScope) fail("عملية النقل غير مصرح بها", 404);
     if (existing.status !== "PENDING") fail("العملية ليست في حالة مراجعة", 409);
 
     // 1. Equipment row lock — serializes concurrent approvals on the same equipment.
@@ -112,6 +121,7 @@ export async function approve(id: number, userId: number, data: { toProjectId: n
     // 2. Re-read the equipment after acquiring the lock.
     const equipment = await tx.equipment.findUnique({ where: { id: existing.equipmentId } });
     if (!equipment) fail("المعدة غير موجودة", 404);
+    if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) fail("المعدة غير مصرح بها", 404);
 
     // 3. The equipment must still be in the source project/sector recorded on the request.
     if (equipment.projectId !== existing.fromProjectId || equipment.sectorId !== existing.fromSectorId) {
@@ -196,10 +206,12 @@ export async function approve(id: number, userId: number, data: { toProjectId: n
   return record!;
 }
 
-export async function reject(id: number, userId: number, reason: string) {
+export async function reject(id: number, userId: number, reason: string, scope?: number[] | null) {
   const existing = await prisma.equipmentTransfer.findUnique({ where: { id } });
   if (!existing) fail("عملية النقل غير موجودة", 404);
   if (existing.status !== "PENDING") fail("العملية ليست في حالة مراجعة", 409);
+  const allowed = !scope || (existing.fromProjectId != null && scope.includes(existing.fromProjectId)) || (existing.toProjectId != null && scope.includes(existing.toProjectId));
+  if (!allowed) fail("عملية النقل غير مصرح بها", 404);
   const updated = await prisma.equipmentTransfer.update({
     where: { id },
     data: { status: "REJECTED", reviewedById: userId, reviewedAt: new Date(), rejectionReason: reason },
@@ -209,10 +221,12 @@ export async function reject(id: number, userId: number, reason: string) {
   return updated;
 }
 
-export async function cancel(id: number, userId: number) {
+export async function cancel(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.equipmentTransfer.findUnique({ where: { id } });
   if (!existing) fail("عملية النقل غير موجودة", 404);
   if (existing.status !== "PENDING") fail("لا يمكن إلغاء عملية غير معلقة", 409);
+  const allowed = !scope || (existing.fromProjectId != null && scope.includes(existing.fromProjectId)) || (existing.toProjectId != null && scope.includes(existing.toProjectId));
+  if (!allowed) fail("عملية النقل غير مصرح بها", 404);
   const updated = await prisma.equipmentTransfer.update({
     where: { id },
     data: { status: "CANCELLED" },

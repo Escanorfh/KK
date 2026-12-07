@@ -132,9 +132,12 @@ function computeAmount(liters: number, pricePerLiter?: number | null): number | 
   return Math.round(liters * pricePerLiter * 100) / 100;
 }
 
-export async function create(input: CreateInput, userId: number, source: "MANUAL" | "MAINTENANCE" = "MANUAL", maintenanceId?: number | null) {
+export async function create(input: CreateInput, userId: number, source: "MANUAL" | "MAINTENANCE" = "MANUAL", maintenanceId?: number | null, scope?: number[] | null) {
   const equipment = await prisma.equipment.findUnique({ where: { id: input.equipmentId } });
   if (!equipment) fail("المعدة غير موجودة", 404);
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    fail("المعدة غير مصرح بها", 404);
+  }
 
   const record = await prisma.oilConsumption.create({
     data: {
@@ -163,9 +166,12 @@ export async function create(input: CreateInput, userId: number, source: "MANUAL
   return { record };
 }
 
-export async function update(id: number, input: Partial<CreateInput>, userId: number) {
+export async function update(id: number, input: Partial<CreateInput>, userId: number, scope?: number[] | null) {
   const existing = await prisma.oilConsumption.findUnique({ where: { id } });
   if (!existing) fail("قيد الاستهلاك غير موجود", 404);
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("السجل غير مصرح به", 404);
+  }
   if (existing.source === "MAINTENANCE") {
     fail("هذا القيد مستورد من أمر صيانة — عدّله من أمر الصيانة نفسه", 409);
   }
@@ -199,7 +205,7 @@ export async function update(id: number, input: Partial<CreateInput>, userId: nu
   return { record };
 }
 
-export async function remove(id: number, userId: number) {
+export async function remove(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.oilConsumption.findUnique({ where: { id } });
   if (!existing) fail("قيد الاستهلاك غير موجود", 404);
 

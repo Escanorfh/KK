@@ -10,6 +10,7 @@ import { saveDailyLog, listDailyLogs, listAllDailyLogs, productivityTypes } from
 import { projectOptions, listSectors } from "@/services/projects";
 import type { SectorRow } from "@/services/projects";
 import type { DailyLog, Equipment, Project, TrackingMode } from "@/types";
+import { useProjectForm } from "@/hooks/useProjectForm";
 
 const inputCls =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500";
@@ -69,6 +70,7 @@ function dayBefore(iso: string): string {
 export default function DayPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { isStale } = useProjectForm();
   const [date, setDate] = useState(todayLocal());
   const [form, setForm] = useState<FormState>(emptyForm);
   const [suggestions, setSuggestions] = useState<Equipment[]>([]);
@@ -338,6 +340,10 @@ export default function DayPage() {
     }
     if (isNegative) {
       toast.error("⚠️ ساعات العمل بالسالب — العداد أقل من آخر قراءة مسجلة، لا يمكن الحفظ");
+      return;
+    }
+    if (isStale) {
+      toast.error("انتهى سياق النموذج — يرجى إعادة فتح النموذج والمحاولة من جديد");
       return;
     }
     setSaving(true);

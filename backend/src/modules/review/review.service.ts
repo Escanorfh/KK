@@ -43,6 +43,7 @@ export async function createReviewRequest(
     context?: ReviewInputContext;
   },
   userId: number,
+  scope?: number[] | null,
 ) {
   // Derive a deterministic fallback idempotency key when the caller did not
   // provide one (e.g. legacy queued operations), so retries cannot create
@@ -65,6 +66,10 @@ export async function createReviewRequest(
   const equipmentId = typeof rawEq === "number" ? rawEq : Number(rawEq);
   const ctx = input.context ?? {};
   const isOffline = (ctx as { capturedOffline?: boolean }).capturedOffline === true;
+  const ctxProjectId = (ctx as { projectId?: number | null }).projectId ?? null;
+  if (scope && ctxProjectId != null && !scope.includes(ctxProjectId)) {
+    fail("غير مصرح بهذا المشروع", 403);
+  }
 
   let offlineTrusted = false;
   if (isOffline) {
@@ -118,11 +123,13 @@ export async function createReviewRequest(
 export async function list(
   params: ListParams,
   user: { id: number; role: string },
+  scope?: number[] | null,
 ) {
   const where: Record<string, unknown> = {};
   if (params.entity) where.entity = params.entity;
   if (params.status) where.status = params.status;
   if (params.submittedBy) where.submittedById = params.submittedBy;
+  if (scope) where.projectId = { in: scope };
   if (user.role !== "ROOT" && user.role !== "ADMIN") {
     where.submittedById = user.id;
   }
@@ -144,7 +151,7 @@ export async function list(
   return { data, total, page: params.page, pageSize: params.pageSize };
 }
 
-export async function get(id: number, user: { id: number; role: string }) {
+export async function get(id: number, user: { id: number; role: string }, scope?: number[] | null) {
   const review = await prisma.reviewRequest.findUnique({
     where: { id },
     include: {
@@ -153,6 +160,9 @@ export async function get(id: number, user: { id: number; role: string }) {
     },
   });
   if (!review) fail("سجل المراجعة غير موجود", 404);
+  if (scope && review.projectId != null && !scope.includes(review.projectId)) {
+    fail("سجل المراجعة غير مصرح به", 404);
+  }
   if (user.role !== "ROOT" && user.role !== "ADMIN" && review.submittedById !== user.id) {
     fail("غير مصرح بالوصول", 403);
   }
@@ -164,10 +174,14 @@ export async function update(
   input: { data?: Record<string, unknown> },
   userId: number,
   role: string,
+  scope?: number[] | null,
 ) {
   if (role !== "ROOT" && role !== "ADMIN") fail("غير مصرح", 403);
   const existing = await prisma.reviewRequest.findUnique({ where: { id } });
   if (!existing) fail("سجل المراجعة غير موجود", 404);
+  if (scope && existing.projectId != null && !scope.includes(existing.projectId)) {
+    fail("سجل المراجعة غير مصرح به", 404);
+  }
   if (existing.status !== "PENDING_REVIEW") fail("لا يمكن تعديل سجل غير معلق", 409);
 
   const updated = await prisma.reviewRequest.update({
@@ -266,11 +280,15 @@ async function assertSendableRecord(tx: Prisma.TransactionClient, review: { enti
 }
 
 /** منطق الاعتماد داخل transaction واحدة — بيستخدمه الاعتماد الفردي والجماعي. */
-async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: number, strict: boolean, workOrderOverride?: number) {
+async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: number, strict: boolean, workOrderOverride?: number, scope?: number[] | null) {
   const existing = await tx.reviewRequest.findUnique({ where: { id } });
   if (!existing) {
     if (strict) fail("سجل المراجعة غير موجود", 404);
     return { approved: false, review: null, record: null, updated: false };
+  }
+  if (scope && existing.projectId != null && !scope.includes(existing.projectId)) {
+    if (strict) fail("سجل المراجعة غير مصرح به", 404);
+    return { approved: false, review: existing, record: null, updated: false };
   }
   if (existing.status !== "PENDING_REVIEW") {
     if (strict) fail("السجل ليس في حالة مراجعة", 409);
@@ -342,8 +360,8 @@ async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: num
 // اللي فيها خطوات زيادة. النافذة هنا مفتوحة لحد 55 ثانية (سقف دالة Vercel = 60).
 const APPROVE_TX = { timeout: 58_000, maxWait: 20_000 } as const;
 
-export async function approve(id: number, userId: number) {
-  const result = await prisma.$transaction((tx) => approveInTx(tx, id, userId, true), APPROVE_TX);
+export async function approve(id: number, userId: number, scope?: number[] | null) {
+  const result = await prisma.$transaction((tx) => approveInTx(tx, id, userId, true, undefined, scope), APPROVE_TX);
   // after approval of a repair order / need request, auto-send to managers system (best-effort)
   let sent: boolean | null = null;
   let sendError: string | null = null;
@@ -409,7 +427,7 @@ async function assertAllSendable(ids: number[]) {
 /** اعتماد مجموعة كاملة — كل سجل في transaction قصيرة مستقلة، بمحدودية توازٍ.
  *  الاعتماد الجماعي كان بيفشل لأن 29 سجل في transaction واحدة بياخدوا أكتر من مهلة Vercel،
  *  فبنقسّم الشغل ده على 4 مسارات متوازية وبنجمّع اللي فشل بدل ما نرمي الكل. */
-export async function bulkApprove(ids: number[], userId: number) {
+export async function bulkApprove(ids: number[], userId: number, scope?: number[] | null) {
   const unique = [...new Set(ids)];
   await assertAllSendable(unique);
   // توليد أرقام أوامر الشغل تسلسليًا (وليس بالتوازي) لمنع تكرار نفس الرقم
@@ -440,7 +458,7 @@ export async function bulkApprove(ids: number[], userId: number) {
       const id = unique[i];
       try {
         const one = await prisma.$transaction(
-          (tx) => approveInTx(tx, id, userId, false, workOrderMap.get(id)),
+          (tx) => approveInTx(tx, id, userId, false, workOrderMap.get(id), scope),
           { timeout: 25_000, maxWait: 10_000 },
         );
         // auto-send to managers system after approval (best-effort)
@@ -483,10 +501,13 @@ export async function bulkApprove(ids: number[], userId: number) {
 }
 
 /** حذف طلب معلّق فقط — السجل المرتبط بيتمسح معاه لو لسه مااترسلش. */
-export async function remove(id: number, userId: number, role: string) {
+export async function remove(id: number, userId: number, role: string, scope?: number[] | null) {
   if (role !== "ROOT" && role !== "ADMIN") fail("غير مصرح", 403);
   const existing = await prisma.reviewRequest.findUnique({ where: { id } });
   if (!existing) fail("سجل المراجعة غير موجود", 404);
+  if (scope && existing.projectId != null && !scope.includes(existing.projectId)) {
+    fail("سجل المراجعة غير مصرح به", 404);
+  }
   if (existing.status !== "PENDING_REVIEW") fail("لا يمكن حذف سجل تمت مراجعته", 409);
 
   await prisma.$transaction(async (tx) => {
@@ -507,10 +528,13 @@ export async function remove(id: number, userId: number, role: string) {
   return { message: "تم حذف الطلب المعلّق" };
 }
 
-export async function reject(id: number, userId: number, reason: string) {
+export async function reject(id: number, userId: number, reason: string, scope?: number[] | null) {
   if (!reason || !reason.trim()) fail("سبب الرفض مطلوب", 400);
   const existing = await prisma.reviewRequest.findUnique({ where: { id } });
   if (!existing) fail("سجل المراجعة غير موجود", 404);
+  if (scope && existing.projectId != null && !scope.includes(existing.projectId)) {
+    fail("سجل المراجعة غير مصرح به", 404);
+  }
   if (existing.status !== "PENDING_REVIEW") fail("السجل ليس في حالة مراجعة", 409);
 
   const guard = await prisma.reviewRequest.updateMany({

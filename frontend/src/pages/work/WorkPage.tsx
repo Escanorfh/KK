@@ -49,6 +49,7 @@ import {
 import { projectOptions, listSectors } from "@/services/projects";
 import type { SectorRow } from "@/services/projects";
 import type { Maintenance, Project, TrackingMode } from "@/types";
+import { useProjectForm } from "@/hooks/useProjectForm";
 
 const inputCls =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500";
@@ -164,6 +165,7 @@ const emptyPart: PartForm = { name: "", code: "", qty: "", notes: "" };
 export default function WorkPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { isStale } = useProjectForm();
   const [date, setDate] = useState(todayLocal());
   const [form, setForm] = useState<FormState>(emptyForm);
   const [suggestions, setSuggestions] = useState<Awaited<ReturnType<typeof lookupEquipment>>>([]);
@@ -521,6 +523,10 @@ export default function WorkPage() {
     e.preventDefault();
     if (!form.equipmentId) {
       toast.error("اختر المعدة من القائمة التي تظهر بكتابة الكود");
+      return;
+    }
+    if (isStale) {
+      toast.error("انتهى سياق النموذج — يرجى إعادة فتح النموذج والمحاولة من جديد");
       return;
     }
     setSaving(true);

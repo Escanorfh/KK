@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import { getProjectScoped } from "@/lib/api";
 
 export interface DashboardSummary {
   totals: {
@@ -55,6 +55,6 @@ export interface DashboardSummary {
 }
 
 export async function getDashboardSummary() {
-  const { data } = await api.get<DashboardSummary>("/dashboard/summary");
+  const data = await getProjectScoped<DashboardSummary>("/dashboard/summary");
   return data;
 }

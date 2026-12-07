@@ -1,4 +1,4 @@
-import api, { isOfflineError } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
 import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { DailyLog, Paginated, ReviewRequest } from "@/types";
 
@@ -53,7 +53,7 @@ export async function saveDailyLog(
 }
 
 export async function listDailyLogs(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<DailyLog>>("/dailylogs", { params });
+  const data = await getProjectScoped<Paginated<DailyLog>>("/dailylogs", { params });
   return data;
 }
 
@@ -63,7 +63,7 @@ export async function productivityTypes() {
   return data;
 }
 export async function listAllDailyLogs(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<{ data: DailyLog[]; total: number }>("/dailylogs/all", {
+  const data = await getProjectScoped<{ data: DailyLog[]; total: number }>("/dailylogs/all", {
     params,
   });
   return data;

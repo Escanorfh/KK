@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { getProjectScoped } from "@/lib/api";
 import type { PartSchedule } from "@/types";
 
 export type PartSchedulePayload = {
@@ -9,7 +9,7 @@ export type PartSchedulePayload = {
 };
 
 export async function listPartSchedules(equipmentId: number) {
-  const { data } = await api.get<PartSchedule[]>("/part-schedules", {
+  const data = await getProjectScoped<PartSchedule[]>("/part-schedules", {
     params: { equipmentId },
   });
   return data;
@@ -110,6 +110,6 @@ export interface AlertsResponse {
 export async function getPartAlerts(
   params: { status?: AlertStatusFilter; projectId?: number; sectorId?: number; q?: string } = {}
 ) {
-  const { data } = await api.get<AlertsResponse>("/part-schedules/alerts", { params });
+  const data = await getProjectScoped<AlertsResponse>("/part-schedules/alerts", { params });
   return data;
 }

@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { getProjectScoped } from "@/lib/api";
 import type { Fault, Paginated } from "@/types";
 
 export interface FaultPayload {
@@ -23,7 +23,7 @@ export async function updateFault(id: number, payload: Partial<FaultPayload>) {
 }
 
 export async function listFaults(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<Fault>>("/faults", { params });
+  const data = await getProjectScoped<Paginated<Fault>>("/faults", { params });
   return data;
 }
 
@@ -40,6 +40,6 @@ export interface FaultReport {
 }
 
 export async function getFaultReport(params: { projectId?: number; date?: string } = {}) {
-  const { data } = await api.get<FaultReport>("/faults/report", { params });
+  const data = await getProjectScoped<FaultReport>("/faults/report", { params });
   return data;
 }

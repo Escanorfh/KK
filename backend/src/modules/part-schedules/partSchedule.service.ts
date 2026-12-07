@@ -14,10 +14,13 @@ type SaveInput = {
   notes?: string | null;
 };
 
-async function ensureEquipment(equipmentId: number) {
+async function ensureEquipment(equipmentId: number, scope?: number[] | null) {
   const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId } });
   if (!equipment) {
     fail("المعدة غير موجودة", 404);
+  }
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    fail("المعدة غير مصرح بها", 404);
   }
 }
 
@@ -30,16 +33,16 @@ async function ensureUniquePart(equipmentId: number, partName: string, excludeId
   }
 }
 
-export async function list(equipmentId: number) {
-  await ensureEquipment(equipmentId);
+export async function list(equipmentId: number, scope?: number[] | null) {
+  await ensureEquipment(equipmentId, scope);
   return prisma.partSchedule.findMany({
     where: { equipmentId },
     orderBy: [{ id: "asc" }],
   });
 }
 
-export async function create(input: Required<Pick<SaveInput, "equipmentId" | "partName" | "interval">> & SaveInput, userId: number) {
-  await ensureEquipment(input.equipmentId);
+export async function create(input: Required<Pick<SaveInput, "equipmentId" | "partName" | "interval">> & SaveInput, userId: number, scope?: number[] | null) {
+  await ensureEquipment(input.equipmentId, scope);
   await ensureUniquePart(input.equipmentId, input.partName);
 
   const record = await prisma.partSchedule.create({
@@ -61,7 +64,7 @@ export async function create(input: Required<Pick<SaveInput, "equipmentId" | "pa
   return { record };
 }
 
-export async function update(id: number, input: SaveInput, userId: number) {
+export async function update(id: number, input: SaveInput, userId: number, scope?: number[] | null) {
   const existing = await prisma.partSchedule.findUnique({ where: { id } });
   if (!existing) {
     fail("موعد تغيير الصنف غير موجود", 404);
@@ -70,8 +73,9 @@ export async function update(id: number, input: SaveInput, userId: number) {
   const equipmentId = input.equipmentId ?? existing.equipmentId;
   const partName = input.partName ?? existing.partName;
 
+  await ensureEquipment(existing.equipmentId, scope);
   if (input.equipmentId !== undefined) {
-    await ensureEquipment(input.equipmentId);
+    await ensureEquipment(input.equipmentId, scope);
   }
   if (input.equipmentId !== undefined || input.partName !== undefined) {
     await ensureUniquePart(equipmentId, partName, id);
@@ -96,11 +100,12 @@ export async function update(id: number, input: SaveInput, userId: number) {
   return { record };
 }
 
-export async function remove(id: number, userId: number) {
+export async function remove(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.partSchedule.findUnique({ where: { id } });
   if (!existing) {
     fail("موعد تغيير الصنف غير موجود", 404);
   }
+  await ensureEquipment(existing.equipmentId, scope);
   await prisma.partSchedule.delete({ where: { id } });
   await logAudit(userId, "PartSchedule", id, "DELETE", {
     equipmentId: existing.equipmentId,

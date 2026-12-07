@@ -16,7 +16,7 @@ type ListQuery = {
 
 export async function save(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await faultService.create(req.body, req.user!.id);
+    const result = await faultService.create(req.body, req.user!.id, req.scope);
     res.status(201).json(result);
   } catch (err) {
     next(err);
@@ -25,7 +25,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await faultService.update(Number(req.params.id), req.body, req.user!.id);
+    const result = await faultService.update(Number(req.params.id), req.body, req.user!.id, req.scope);
     res.json(result);
   } catch (err) {
     next(err);
@@ -43,7 +43,7 @@ export async function list(req: Request, res: Response, next: NextFunction) {
 
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await faultService.remove(Number(req.params.id), req.user!.id));
+    res.json(await faultService.remove(Number(req.params.id), req.user!.id, req.scope));
   } catch (err) {
     next(err);
   }

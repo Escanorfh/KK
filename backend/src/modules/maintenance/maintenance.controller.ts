@@ -35,7 +35,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
   try {
     const role = req.user!.role;
     if (role === "ROOT" || role === "ADMIN") {
-      const result = await maintenanceService.create(req.body, req.user!.id);
+      const result = await maintenanceService.create(req.body, req.user!.id, req.scope);
       res.status(201).json(result);
       return;
     }
@@ -56,6 +56,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
         context,
       },
       req.user!.id,
+      req.scope,
     );
     res.status(202).json({ ...result, pendingReview: true });
   } catch (err) {
@@ -65,7 +66,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await maintenanceService.update(Number(req.params.id), req.body, req.user!.id);
+    const result = await maintenanceService.update(Number(req.params.id), req.body, req.user!.id, req.scope);
     res.json(result);
   } catch (err) {
     next(err);
@@ -105,7 +106,7 @@ export async function exportCsv(req: Request, res: Response, next: NextFunction)
 
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await maintenanceService.remove(Number(req.params.id), req.user!.id));
+    res.json(await maintenanceService.remove(Number(req.params.id), req.user!.id, req.scope));
   } catch (err) {
     next(err);
   }

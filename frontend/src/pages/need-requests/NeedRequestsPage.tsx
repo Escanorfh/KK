@@ -17,6 +17,7 @@ import { getApiError, getApiFieldErrors } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { isQueued } from "@/lib/offline/queue";
 import { projectOptions, listSectors, type SectorRow } from "@/services/projects";
+import { useProjectForm } from "@/hooks/useProjectForm";
 import {
   createNeedRequest,
   updateNeedRequest,
@@ -103,6 +104,7 @@ export default function NeedRequestsPage() {
   const [sending, setSending] = useState(false);
   const { user } = useAuth();
   const isAdmin = user?.role === "ROOT" || user?.role === "ADMIN";
+  const { isStale } = useProjectForm();
   const [syncing, setSyncing] = useState(false);
 
   const err = (k: string) => {
@@ -196,6 +198,10 @@ export default function NeedRequestsPage() {
     if (!items.length) fe.items = ["أضف صنفًا واحدًا على الأقل"];
     if (Object.keys(fe).length) {
       setFieldErrors(fe);
+      return;
+    }
+    if (isStale) {
+      toast.error("انتهى سياق النموذج — يرجى إعادة فتح النموذج والمحاولة من جديد");
       return;
     }
     setSaving(true);

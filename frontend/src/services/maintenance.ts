@@ -1,4 +1,4 @@
-import api, { isOfflineError } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
 import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { Maintenance, Paginated, ReviewRequest, WorkPart } from "@/types";
 
@@ -77,12 +77,12 @@ export async function updateMaintenance(
 }
 
 export async function listMaintenance(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<Maintenance>>("/maintenance", { params });
+  const data = await getProjectScoped<Paginated<Maintenance>>("/maintenance", { params });
   return data;
 }
 
 export async function listAllMaintenance(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<{ data: Maintenance[]; total: number }>("/maintenance/all", {
+  const data = await getProjectScoped<{ data: Maintenance[]; total: number }>("/maintenance/all", {
     params,
   });
   return data;

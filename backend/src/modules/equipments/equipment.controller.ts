@@ -13,7 +13,7 @@ export async function lookup(req: Request, res: Response, next: NextFunction) {
 export async function lastMeter(req: Request, res: Response, next: NextFunction) {
   try {
     const { before } = (req as Request & { validatedQuery: { before?: string } }).validatedQuery;
-    res.json(await equipmentService.lastMeter(Number(req.params.id), before));
+    res.json(await equipmentService.lastMeter(Number(req.params.id), before, req.scope));
   } catch (err) {
     next(err);
   }
@@ -21,7 +21,7 @@ export async function lastMeter(req: Request, res: Response, next: NextFunction)
 
 export async function listMeterResets(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await equipmentService.listMeterResets(Number(req.params.id)));
+    res.json(await equipmentService.listMeterResets(Number(req.params.id), req.scope));
   } catch (err) {
     next(err);
   }
@@ -32,7 +32,8 @@ export async function createMeterReset(req: Request, res: Response, next: NextFu
     const record = await equipmentService.createMeterReset(
       Number(req.params.id),
       req.body,
-      req.user!.id
+      req.user!.id,
+      req.scope
     );
     res.status(201).json(record);
   } catch (err) {
@@ -53,7 +54,7 @@ export async function list(req: Request, res: Response, next: NextFunction) {
 
 export async function create(req: Request, res: Response, next: NextFunction) {
   try {
-    const equipment = await equipmentService.create(req.body, req.user!.id);
+    const equipment = await equipmentService.create(req.body, req.user!.id, req.scope);
     res.status(201).json(equipment);
   } catch (err) {
     next(err);
@@ -62,7 +63,7 @@ export async function create(req: Request, res: Response, next: NextFunction) {
 
 export async function register(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await equipmentService.registerEquipment(req.body, req.user!.id);
+    const result = await equipmentService.registerEquipment(req.body, req.user!.id, req.scope);
     res.status(201).json(result);
   } catch (err) {
     next(err);
@@ -81,7 +82,7 @@ export async function nextSerial(req: Request, res: Response, next: NextFunction
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    const equipment = await equipmentService.update(Number(req.params.id), req.body, req.user!.id);
+    const equipment = await equipmentService.update(Number(req.params.id), req.body, req.user!.id, req.scope);
     res.json(equipment);
   } catch (err) {
     next(err);
@@ -132,7 +133,7 @@ export async function removeCategory(req: Request, res: Response, next: NextFunc
 
 export async function trackingReview(_req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await equipmentService.trackingReview());
+    res.json(await equipmentService.trackingReview(_req.scope));
   } catch (err) {
     next(err);
   }
@@ -140,7 +141,7 @@ export async function trackingReview(_req: Request, res: Response, next: NextFun
 
 export async function confirmTracking(_req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await equipmentService.confirmAllTracking(_req.user!.id));
+    res.json(await equipmentService.confirmAllTracking(_req.user!.id, _req.scope));
   } catch (err) {
     next(err);
   }
@@ -148,7 +149,7 @@ export async function confirmTracking(_req: Request, res: Response, next: NextFu
 
 export async function listAssignments(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await equipmentService.listAssignments(Number(req.params.id)));
+    res.json(await equipmentService.listAssignments(Number(req.params.id), req.scope));
   } catch (err) {
     next(err);
   }

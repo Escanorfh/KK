@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { getProjectScoped } from "@/lib/api";
 import type { Paginated } from "@/types";
 
 export type OilType = "ENGINE" | "HYDRAULIC" | "STEERING" | "GEARBOX" | "OTHER";
@@ -71,7 +71,7 @@ export type OilConsumptionFilters = {
 };
 
 export async function listOilConsumptions(params: OilConsumptionFilters = {}) {
-  const { data } = await api.get<Paginated<OilConsumption>>("/oil-consumptions", { params });
+  const data = await getProjectScoped<Paginated<OilConsumption>>("/oil-consumptions", { params });
   return data;
 }
 
@@ -100,7 +100,7 @@ export interface OilSummaryResponse {
 export async function getOilConsumptionSummary(
   params: Omit<OilConsumptionFilters, "page" | "pageSize" | "q"> = {}
 ) {
-  const { data } = await api.get<OilSummaryResponse>("/oil-consumptions/summary", { params });
+  const data = await getProjectScoped<OilSummaryResponse>("/oil-consumptions/summary", { params });
   return data;
 }
 

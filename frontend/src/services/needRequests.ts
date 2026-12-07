@@ -1,4 +1,4 @@
-import api, { isOfflineError } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
 import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { Paginated } from "@/types";
 
@@ -76,7 +76,7 @@ export async function createNeedRequest(
 }
 
 export async function listNeedRequests(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<NeedRequest>>("/need-requests", { params });
+  const data = await getProjectScoped<Paginated<NeedRequest>>("/need-requests", { params });
   return data;
 }
 

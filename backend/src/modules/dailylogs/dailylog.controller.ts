@@ -6,7 +6,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
   try {
     const role = req.user!.role;
     if (role === "ROOT" || role === "ADMIN") {
-      const result = await dailylogService.save(req.body, req.user!.id);
+      const result = await dailylogService.save(req.body, req.user!.id, req.scope);
       res.status(result.updated ? 200 : 201).json(result);
       return;
     }
@@ -27,8 +27,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
         clientRequestId: req.body?.clientRequestId,
         context,
       },
-      req.user!.id,
-    );
+      req.user!.id, req.scope);
     res.status(202).json({ ...result, pendingReview: true });
   } catch (err) {
     next(err);
@@ -37,7 +36,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await dailylogService.update(Number(req.params.id), req.body, req.user!.id);
+    const result = await dailylogService.update(Number(req.params.id), req.body, req.user!.id, req.scope);
     res.json(result);
   } catch (err) {
     next(err);
@@ -120,7 +119,7 @@ export async function all(req: Request, res: Response, next: NextFunction) {
 
 export async function get(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await dailylogService.get(Number(req.params.id)));
+    res.json(await dailylogService.get(Number(req.params.id), req.scope));
   } catch (err) {
     next(err);
   }

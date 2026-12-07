@@ -145,9 +145,13 @@ export async function create(
     requestDate: string;
     items: NeedItemInput[];
   },
-  userId: number
+  userId: number,
+  scope?: number[] | null
 ) {
   if (data.projectId != null) await assertProject(data.projectId);
+  if (scope && (data.projectId == null || !scope.includes(data.projectId))) {
+    fail("المشروع غير مصرح به", 403);
+  }
   if (data.sectorId != null) await assertSector(data.sectorId, data.projectId ?? null);
 
   const max = await prisma.needRequest.aggregate({ _max: { requestNo: true } });
@@ -242,9 +246,12 @@ export async function list(params: {
   };
 }
 
-export async function get(id: number) {
+export async function get(id: number, scope?: number[] | null) {
   const record = await prisma.needRequest.findUnique({ where: { id }, include: recordInclude });
   if (!record) fail("طلب الاحتياج غير موجود", 404);
+  if (scope && (record.projectId == null || !scope.includes(record.projectId))) {
+    fail("طلب الاحتياج غير مصرح به", 404);
+  }
   return { record: decorate(record) };
 }
 
@@ -338,13 +345,17 @@ export async function update(
     requestDate?: string;
     items?: NeedItemInput[];
   },
-  userId: number
+  userId: number,
+  scope?: number[] | null
 ) {
   const existing = await prisma.needRequest.findUnique({
     where: { id },
     include: { ...recordInclude, createdBy: { select: { name: true } } },
   });
   if (!existing) fail("طلب الاحتياج غير موجود", 404);
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("طلب الاحتياج غير مصرح به", 404);
+  }
   if (!existing.managersId && existing.status === "SENT") {
     fail("هذا الطلب مسجل كمرسل لكنه غير مربوط بنظام المدرين — أعد إرساله أولًا", 409);
   }
@@ -463,12 +474,15 @@ export async function update(
   return { record: decorate(record) };
 }
 
-export async function remove(id: number, userId: number) {
+export async function remove(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.needRequest.findUnique({
     where: { id },
-    select: { id: true, requestNo: true, status: true, managersId: true },
+    select: { id: true, requestNo: true, status: true, managersId: true, projectId: true },
   });
   if (!existing) fail("طلب الاحتياج غير موجود", 404);
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("طلب الاحتياج غير مصرح به", 404);
+  }
   if (!existing.managersId && existing.status === "SENT") {
     fail("هذا الطلب مسجل كمرسل لكنه غير مربوط بنظام المدرين — لا يمكن حذفه بأمان", 409);
   }
@@ -486,12 +500,15 @@ export async function remove(id: number, userId: number) {
   return { message: "تم حذف طلب الاحتياج" };
 }
 
-export async function requestApproval(id: number, userId: number) {
+export async function requestApproval(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.needRequest.findUnique({
     where: { id },
     include: { ...recordInclude, createdBy: { select: { name: true } } },
   });
   if (!existing) fail("طلب الاحتياج غير موجود", 404);
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("طلب الاحتياج غير مصرح به", 404);
+  }
   if (existing.managersId || existing.status === "SENT") {
     fail("تم إرسال هذا الطلب لنظام المدرين بالفعل", 409);
   }
@@ -499,12 +516,15 @@ export async function requestApproval(id: number, userId: number) {
   return { review, message: "تم إرسال طلب الاعتماد — بانتظار مراجعة المسؤول" };
 }
 
-export async function send(id: number, userId: number) {
+export async function send(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.needRequest.findUnique({
     where: { id },
     include: { ...recordInclude, createdBy: { select: { name: true } } },
   });
   if (!existing) fail("طلب الاحتياج غير موجود", 404);
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("طلب الاحتياج غير مصرح به", 404);
+  }
   if (existing.managersId || existing.status === "SENT") {
     fail("تم إرسال هذا الطلب لنظام المدرين بالفعل", 409);
   }
@@ -576,12 +596,15 @@ export async function send(id: number, userId: number) {
   }
 }
 
-export async function sync(id: number, userId: number) {
+export async function sync(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.needRequest.findUnique({
     where: { id },
-    select: { id: true, requestNo: true, managersId: true },
+    select: { id: true, requestNo: true, managersId: true, projectId: true },
   });
   if (!existing) fail("طلب الاحتياج غير موجود", 404);
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("طلب الاحتياج غير مصرح به", 404);
+  }
   if (!existing.managersId) fail("لم يتم ربط هذا الطلب بنظام المدرين بعد", 409);
 
   let remote;

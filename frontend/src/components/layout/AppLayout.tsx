@@ -1,4 +1,5 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useState } from "react";
 import toast from "react-hot-toast";
 import {
   LayoutDashboard,
@@ -90,8 +91,19 @@ function scopeLabel(user: { role: Role; projects?: { id: number; name: string }[
 }
 
 export default function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, logout, activeProjectName, availableProjects, switchProject } = useAuth();
   const navigate = useNavigate();
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+
+  const handleSwitch = async (pid: number) => {
+    setSwitcherOpen(false);
+    try {
+      await switchProject(pid);
+    } catch {
+      return;
+    }
+    navigate("/dashboard");
+  };
 
   const handleLogout = async () => {
     const success = await logout();
@@ -188,6 +200,40 @@ export default function AppLayout() {
         <header className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between gap-3 sticky top-0 z-40 print:hidden">
           <div className="text-sm font-semibold text-slate-700">نظام متابعة المعدات والصيانة</div>
           <div className="flex items-center gap-3">
+            <div className="relative">
+              <button
+                onClick={() => setSwitcherOpen((o) => !o)}
+                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors"
+                title="تغيير المشروع"
+              >
+                <FolderKanban size={14} className="text-primary-700" />
+                <span className="truncate max-w-[220px]">المشروع الحالي: {activeProjectName ?? "—"}</span>
+              </button>
+              {switcherOpen && (
+                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-lg shadow-lg z-50 max-h-72 overflow-y-auto">
+                  <div className="px-3 py-2 text-[11px] font-semibold text-slate-500 border-b border-slate-100">المشاريع المتاحة</div>
+                  {availableProjects.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => void handleSwitch(p.id)}
+                      className="w-full text-start px-3 py-2 text-[13px] text-slate-700 hover:bg-slate-50 border-b border-slate-100 last:border-0"
+                    >
+                      {p.name}
+                      {p.code ? <span className="text-slate-400 font-mono text-[11px]"> ({p.code})</span> : null}
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => {
+                      setSwitcherOpen(false);
+                      navigate("/select");
+                    }}
+                    className="w-full text-start px-3 py-2 text-[13px] font-semibold text-primary-700 hover:bg-primary-50"
+                  >
+                    تغيير المشروع…
+                  </button>
+                </div>
+              )}
+            </div>
             <a
               href="https://github.com/Escanorfh/KK/releases/latest/download/EFMS-Setup-x64.exe"
               target="_blank"

@@ -14,6 +14,7 @@ export async function list(req: Request, res: Response, next: NextFunction) {
           submittedBy?: number;
         },
         req.user!,
+        req.scope,
       ),
     );
   } catch (err) {
@@ -23,7 +24,7 @@ export async function list(req: Request, res: Response, next: NextFunction) {
 
 export async function get(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await reviewService.get(Number(req.params.id), req.user!));
+    res.json(await reviewService.get(Number(req.params.id), req.user!, req.scope));
   } catch (err) {
     next(err);
   }
@@ -31,7 +32,7 @@ export async function get(req: Request, res: Response, next: NextFunction) {
 
 export async function create(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await reviewService.createReviewRequest(req.body, req.user!.id);
+    const result = await reviewService.createReviewRequest(req.body, req.user!.id, req.scope);
     res.status(202).json({ ...result, pendingReview: true });
   } catch (err) {
     next(err);
@@ -40,7 +41,7 @@ export async function create(req: Request, res: Response, next: NextFunction) {
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await reviewService.update(Number(req.params.id), req.body, req.user!.id, req.user!.role));
+    res.json(await reviewService.update(Number(req.params.id), req.body, req.user!.id, req.user!.role, req.scope));
   } catch (err) {
     next(err);
   }
@@ -48,7 +49,7 @@ export async function update(req: Request, res: Response, next: NextFunction) {
 
 export async function approve(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await reviewService.approve(Number(req.params.id), req.user!.id));
+    res.json(await reviewService.approve(Number(req.params.id), req.user!.id, req.scope));
   } catch (err) {
     next(err);
   }
@@ -56,7 +57,7 @@ export async function approve(req: Request, res: Response, next: NextFunction) {
 
 export async function reject(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await reviewService.reject(Number(req.params.id), req.user!.id, req.body.reason));
+    res.json(await reviewService.reject(Number(req.params.id), req.user!.id, req.body.reason, req.scope));
   } catch (err) {
     next(err);
   }
@@ -65,7 +66,7 @@ export async function reject(req: Request, res: Response, next: NextFunction) {
 export async function bulkApprove(req: Request, res: Response, next: NextFunction) {
   try {
     const { ids } = req.body as { ids: number[] };
-    res.json(await reviewService.bulkApprove(ids, req.user!.id));
+    res.json(await reviewService.bulkApprove(ids, req.user!.id, req.scope));
   } catch (err) {
     next(err);
   }
@@ -73,7 +74,7 @@ export async function bulkApprove(req: Request, res: Response, next: NextFunctio
 
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await reviewService.remove(Number(req.params.id), req.user!.id, req.user!.role));
+    res.json(await reviewService.remove(Number(req.params.id), req.user!.id, req.user!.role, req.scope));
   } catch (err) {
     next(err);
   }

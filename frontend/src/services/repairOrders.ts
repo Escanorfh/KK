@@ -1,4 +1,4 @@
-import api, { isOfflineError } from "@/lib/api";
+import api, { getProjectScoped, isOfflineError } from "@/lib/api";
 import { queueWrite, type Queued } from "@/lib/offline/queue";
 import type { Paginated } from "@/types";
 
@@ -124,12 +124,12 @@ export async function createRepairOrder(
 }
 
 export async function listRepairOrders(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<RepairOrder>>("/repair-orders", { params });
+  const data = await getProjectScoped<Paginated<RepairOrder>>("/repair-orders", { params });
   return data;
 }
 
 export async function getRepairOrder(id: number) {
-  const { data } = await api.get<{ record: RepairOrder }>(`/repair-orders/${id}`);
+  const data = await getProjectScoped<{ record: RepairOrder }>(`/repair-orders/${id}`);
   return data;
 }
 

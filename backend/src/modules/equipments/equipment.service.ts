@@ -247,10 +247,13 @@ interface ListParams {
   scope?: number[] | null;
 }
 
-export async function lastMeter(equipmentId: number, before?: string) {
+export async function lastMeter(equipmentId: number, before?: string, scope?: number[] | null) {
   const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId } });
   if (!equipment) {
     throw Object.assign(new Error("المعدة غير موجودة"), { status: 404 });
+  }
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
   }
 
   const dateFilter = before ? { date: { lt: new Date(before + "T00:00:00.000Z") } } : {};
@@ -284,10 +287,13 @@ export async function lastMeter(equipmentId: number, before?: string) {
   };
 }
 
-export async function listMeterResets(equipmentId: number) {
+export async function listMeterResets(equipmentId: number, scope?: number[] | null) {
   const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId } });
   if (!equipment) {
     throw Object.assign(new Error("المعدة غير موجودة"), { status: 404 });
+  }
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
   }
   return prisma.meterReset.findMany({
     where: { equipmentId },
@@ -298,11 +304,15 @@ export async function listMeterResets(equipmentId: number) {
 export async function createMeterReset(
   equipmentId: number,
   data: { date: string; hours?: number | null; km?: number | null; notes?: string | null },
-  userId: number
+  userId: number,
+  scope?: number[] | null
 ) {
   const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId } });
   if (!equipment) {
     throw Object.assign(new Error("المعدة غير موجودة"), { status: 404 });
+  }
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
   }
   const hoursApplicable = equipment.trackingMode !== "KM";
   const kmApplicable = equipment.trackingMode !== "HOURS";
@@ -426,11 +436,16 @@ export async function create(
     trackingMode?: TrackingMode;
     trackingModeConfirmed?: boolean;
   },
-  userId: number
+  userId: number,
+  scope?: number[] | null
 ) {
   const exists = await prisma.equipment.findUnique({ where: { code: data.code } });
   if (exists) {
     throw Object.assign(new Error("كود المعدة مستخدم من قبل"), { status: 409 });
+  }
+  // نطاق المشروع: المعدة لا يمكن إنشاؤها خارج المشروع النشط
+  if (scope && (data.projectId == null || !scope.includes(data.projectId))) {
+    throw Object.assign(new Error("المشروع غير مصرح به"), { status: 403 });
   }
 
   const resolved = await resolveProjectSector(data.projectId, data.sectorId);
@@ -531,9 +546,14 @@ async function assignmentHistoryReady(): Promise<boolean> {
  * - لو جدول السجل غير موجود في البيئة: تُحفظ المعدة والعداد ويُرجع تنبيه واضح
  *   (`assignmentRecorded: false`) بدل إسقاط الطلب كله بـ500.
  */
-export async function registerEquipment(data: RegisterEquipmentInput, userId: number) {
+export async function registerEquipment(data: RegisterEquipmentInput, userId: number, scope?: number[] | null) {
   const code = data.code.trim();
   const name = data.name.trim();
+
+  // نطاق المشروع: تسجيل المعدة داخل المشروع النشط فقط
+  if (scope && !scope.includes(data.projectId)) {
+    fail("المشروع غير مصرح به", 403);
+  }
 
   const duplicate = await prisma.equipment.findUnique({
     where: { code },
@@ -828,11 +848,16 @@ export async function update(
     trackingMode: TrackingMode;
     trackingModeConfirmed: boolean;
   }>,
-  userId: number
+  userId: number,
+  scope?: number[] | null
 ) {
   const existing = await prisma.equipment.findUnique({ where: { id } });
   if (!existing) {
     throw Object.assign(new Error("المعدة غير موجودة"), { status: 404 });
+  }
+  // نطاق المشروع
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
   }
   if (data.code && data.code !== existing.code) {
     const duplicate = await prisma.equipment.findUnique({ where: { code: data.code } });
@@ -845,6 +870,10 @@ export async function update(
     data.projectId !== undefined ? data.projectId : existing.projectId,
     data.sectorId !== undefined ? data.sectorId : existing.sectorId
   );
+  // المشروع الهدف لا يمكن أن يكون خارج نطاق المشروع النشط
+  if (scope && resolved.projectId != null && !scope.includes(resolved.projectId)) {
+    throw Object.assign(new Error("المشروع غير مصرح به"), { status: 403 });
+  }
 
   let categoryId = existing.categoryId;
   let categoryChanged = false;
@@ -900,8 +929,9 @@ export async function update(
   return equipment;
 }
 
-export async function trackingReview() {
+export async function trackingReview(scope?: number[] | null) {
   const rows = await prisma.equipment.findMany({
+    ...(scope ? { where: { projectId: { in: scope } } } : {}),
     include: {
       category: { select: { name: true, defaultTrackingMode: true } },
       project: { select: { name: true } },
@@ -968,9 +998,9 @@ export async function trackingReview() {
  * تأكيد وضع التتبع لكل المعدات غير المؤكدة تلقائيًا (بدلاً من مراجعة 1000 معدة يدويًا).
  * المعدات بلا فئة أو بفئة «غير مصنف» بتاخد فئة مشتقة من بادئة الكود أولًا.
  */
-export async function confirmAllTracking(userId: number) {
+export async function confirmAllTracking(userId: number, scope?: number[] | null) {
   const unconfirmed = await prisma.equipment.findMany({
-    where: { trackingModeConfirmed: false },
+    where: { trackingModeConfirmed: false, ...(scope ? { projectId: { in: scope } } : {}) },
     select: { id: true, code: true, categoryId: true, category: { select: { name: true } } },
   });
   if (!unconfirmed.length) return { total: 0, classified: 0, confirmed: 0 };
@@ -1304,10 +1334,13 @@ export async function syncFromManagers(userId: number): Promise<ManagersSyncResu
   return result;
 }
 
-export async function listAssignments(equipmentId: number) {
-  const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId }, select: { id: true } });
+export async function listAssignments(equipmentId: number, scope?: number[] | null) {
+  const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId }, select: { id: true, projectId: true } });
   if (!equipment) {
     throw Object.assign(new Error("المعدة غير موجودة"), { status: 404 });
+  }
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
   }
   try {
     return await listAssignmentHistory(equipmentId);

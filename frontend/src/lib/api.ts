@@ -1,10 +1,32 @@
-import axios, { type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import axios, { type AxiosRequestConfig, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
 import type { ApiError } from "@/types";
 import { apiBase } from "@/lib/serverUrl";
 import { clearKv, kvGet, kvSet } from "@/lib/offline/db";
 
 let isTransitioningSession = false;
 let kvClearPromise: Promise<void> | null = null;
+
+// ── Active Project Context — Phase B ──
+let currentActiveProjectId: number | null = null;
+let activeProjectEpoch = 0;
+
+export function getActiveProjectContext(): { projectId: number | null; epoch: number } {
+  return { projectId: currentActiveProjectId, epoch: activeProjectEpoch };
+}
+
+export function setActiveProjectId(id: number | null): void {
+  currentActiveProjectId = id;
+}
+
+/** يُستدعى عند اختيار/تبديل/مسح المشروع — يرفع Epoch فيُرفض الطلبات القديمة نسبيًا */
+export function beginActiveProjectChange(): void {
+  activeProjectEpoch += 1;
+}
+
+function isProjectAuthExempt(url?: string): boolean {
+  if (!url) return true;
+  return url.includes("/auth/login") || url.includes("/auth/me") || url.includes("/cron") || url.includes("/health");
+}
 
 export async function safeClearKvCoordinated(): Promise<void> {
   if (!kvClearPromise) {
@@ -15,6 +37,18 @@ export async function safeClearKvCoordinated(): Promise<void> {
     });
   }
   return kvClearPromise;
+}
+
+/** قراءة آمنة مشروع-scoped: تُرفض (STALE_PROJECT_CONTEXT) إن انتهى epoch السياق قبل اكتمال الطلب — تمنع نتائج المشروع القديم من تحديث State */
+export async function getProjectScoped<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
+  const res = await api.get<T>(url, config);
+  const cfg = res.config as InternalAxiosRequestConfig & {
+    projectContext?: { projectId: number | null; epoch: number };
+  };
+  if (!cfg.projectContext || cfg.projectContext.epoch !== activeProjectEpoch) {
+    throw Object.assign(new Error("STALE_PROJECT_CONTEXT"), { code: "STALE_PROJECT_CONTEXT" });
+  }
+  return res.data;
 }
 
 export async function handleSessionTransition(reason: "401" | "logout" | "switch"): Promise<void> {
@@ -30,6 +64,7 @@ export async function handleSessionTransition(reason: "401" | "logout" | "switch
     // 2. إزالة بيانات الجلسة من التخزين المحلي
     localStorage.removeItem("efms_token");
     localStorage.removeItem("efms_user");
+    localStorage.removeItem("efms_active_project");
 
     // 3. تنظيف كاش القراءة بشكل منسق مع حماية من الفشل
     await safeClearKvCoordinated();
@@ -69,12 +104,37 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  const cfg = config as InternalAxiosRequestConfig & {
+    projectContext?: { projectId: number | null; epoch: number };
+  };
+  const ctx = getActiveProjectContext();
+  cfg.projectContext = { projectId: ctx.projectId, epoch: ctx.epoch };
+  if (!isProjectAuthExempt(config.url)) {
+    if (ctx.projectId != null) {
+      config.headers.set?.("X-Active-Project-Id", String(ctx.projectId));
+    }
+    config.headers.set?.("X-Project-Epoch", String(ctx.epoch));
+  }
+  // Phase B: رفض الطلبات التي تنتمي لسياق مشروع انتهت (epoch تغيّر) قبل الإرسال
+  if (cfg.projectContext && cfg.projectContext.epoch !== activeProjectEpoch) {
+    return Promise.reject(
+      Object.assign(new Error("STALE_PROJECT_CONTEXT"), { code: "STALE_PROJECT_CONTEXT" })
+    );
+  }
   return config;
 });
 
 api.interceptors.response.use(
   (res) => {
-    if (isCacheableGet(res.config)) void kvSet(cacheKey(res.config), res.data).catch(() => undefined);
+    const cfg = res.config as InternalAxiosRequestConfig & {
+      projectContext?: { projectId: number | null; epoch: number };
+    };
+    if (isCacheableGet(res.config)) {
+      // Phase B: لا نكتب في الكاش استجابة من مشروع انتهت سياقه
+      if (!cfg.projectContext || cfg.projectContext.epoch === activeProjectEpoch) {
+        void kvSet(cacheKey(res.config), res.data).catch(() => undefined);
+      }
+    }
     return res;
   },
   async (error) => {
@@ -110,6 +170,9 @@ export function isOfflineError(err: unknown): boolean {
 
 export function getApiError(err: unknown): string {
   const e = err as { response?: { data?: ApiError | string }; code?: string };
+  if ((e as { code?: string })?.code === "STALE_PROJECT_CONTEXT") {
+    return "انتهى سياق المشروع — يرجى اختيار مشروع جديد ثم إعادة المحاولة";
+  }
   if (!e?.response) {
     return "لا يوجد اتصال بالسيرفر — البيانات المدخلة هتتحفظ محليًا وتتبعت تلقائيًا عند عودة الاتصال";
   }

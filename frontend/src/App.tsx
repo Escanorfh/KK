@@ -20,8 +20,10 @@ import UsersPage from "./pages/users/UsersPage";
 import DataManagementPage from "./pages/data-management/DataManagementPage";
 import AppLayout from "./components/layout/AppLayout";
 import RequireAuth from "./components/RequireAuth";
+import RequireProject from "./components/RequireProject";
 import ReloadPrompt from "./components/ReloadPrompt";
 import InstallPrompt from "./components/InstallPrompt";
+import ProjectSelectionPage from "./pages/project-selection/ProjectSelectionPage";
 
 export default function App() {
   return (
@@ -30,70 +32,83 @@ export default function App() {
       <InstallPrompt />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-      <Route
-        element={
-          <RequireAuth>
-            <AppLayout />
-          </RequireAuth>
-        }
-      >
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/day" element={<DayPage />} />
-        <Route path="/data-day" element={<DataDayPage />} />
-        <Route path="/work" element={<WorkPage />} />
-        <Route path="/data-work" element={<DataWorkPage />} />
-        <Route path="/faults" element={<FaultsPage />} />
-        <Route path="/oil-alerts" element={<OilAlertsPage />} />
-        <Route path="/oil-consumptions" element={<OilConsumptionsPage />} />
-        <Route path="/equipment" element={<EquipmentPage />} />
         <Route
-          path="/equipment/new"
+          path="/select"
           element={
-            <RequireAuth roles={["ROOT"]}>
-              <RegisterEquipmentPage />
+            <RequireAuth>
+              <ProjectSelectionPage />
             </RequireAuth>
           }
         />
         <Route
-          path="/tracking-modes"
           element={
-            <RequireAuth roles={["ROOT", "ADMIN"]}>
-              <TrackingModesPage />
+            <RequireAuth>
+              <AppLayout />
             </RequireAuth>
           }
-        />
-        <Route path="/repair-orders" element={<RepairOrdersPage />} />
-        <Route path="/need-requests" element={<NeedRequestsPage />} />
-        <Route
-          path="/review"
-          element={
-            <RequireAuth roles={["ROOT", "ADMIN"]}>
-              <ReviewPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="/projects" element={<ProjectsPage />} />
-        <Route
-          path="/users"
-          element={
-            <RequireAuth roles={["ROOT", "ADMIN"]}>
-              <UsersPage />
-            </RequireAuth>
-          }
-        />
-        <Route
-          path="/data-management"
-          element={
-            <RequireAuth roles={["ROOT"]}>
-              <DataManagementPage />
-            </RequireAuth>
-          }
-        />
-        <Route path="/transfers" element={<TransfersPage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
-  </>
-);
+        >
+          {/* مساحة العمل: تتطلب مشروعًا نشطًا (Phase B) */}
+          <Route element={<RequireProject />}>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/day" element={<DayPage />} />
+            <Route path="/data-day" element={<DataDayPage />} />
+            <Route path="/work" element={<WorkPage />} />
+            <Route path="/data-work" element={<DataWorkPage />} />
+            <Route path="/faults" element={<FaultsPage />} />
+            <Route path="/oil-alerts" element={<OilAlertsPage />} />
+            <Route path="/oil-consumptions" element={<OilConsumptionsPage />} />
+            <Route path="/equipment" element={<EquipmentPage />} />
+            <Route path="/transfers" element={<TransfersPage />} />
+            <Route path="/repair-orders" element={<RepairOrdersPage />} />
+            <Route path="/need-requests" element={<NeedRequestsPage />} />
+            <Route
+              path="/review"
+              element={
+                <RequireAuth roles={["ROOT", "ADMIN"]}>
+                  <ReviewPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/equipment/new"
+              element={
+                <RequireAuth roles={["ROOT"]}>
+                  <RegisterEquipmentPage />
+                </RequireAuth>
+              }
+            />
+          </Route>
+
+          {/* استثناءات — خارج مساحة العمل (Global/Admin): محكمة بأدوارها الحالية فقط */}
+          <Route
+            path="/tracking-modes"
+            element={
+              <RequireAuth roles={["ROOT", "ADMIN"]}>
+                <TrackingModesPage />
+              </RequireAuth>
+            }
+          />
+          <Route path="/projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+          <Route
+            path="/users"
+            element={
+              <RequireAuth roles={["ROOT"]}>
+                <UsersPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/data-management"
+            element={
+              <RequireAuth roles={["ROOT"]}>
+                <DataManagementPage />
+              </RequireAuth>
+            }
+          />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
 }

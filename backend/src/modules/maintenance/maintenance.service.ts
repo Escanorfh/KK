@@ -192,7 +192,7 @@ function dataFields(input: SaveInput, context?: ContextSnapshot) {
   };
 }
 
-export async function create(input: SaveInput, userId: number) {
+export async function create(input: SaveInput, userId: number, scope?: number[] | null) {
   if (input.clientRequestId) {
     const existing = await prisma.maintenance.findUnique({
       where: { clientRequestId: input.clientRequestId } as any,
@@ -205,6 +205,9 @@ export async function create(input: SaveInput, userId: number) {
   }
 
   const equipment = await ensureEquipment(input.equipmentId);
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    fail("المعدة غير مصرح بها", 404);
+  }
   await assertReadingsAllowed({
     equipmentId: input.equipmentId,
     trackingMode: equipment.trackingMode,
@@ -438,7 +441,7 @@ export async function createApproved(
   return { record, updated: false };
 }
 
-export async function update(id: number, input: SaveInput, userId: number) {
+export async function update(id: number, input: SaveInput, userId: number, scope?: number[] | null) {
   const existing = await prisma.maintenance.findUnique({ where: { id } });
   if (!existing) {
     fail("أمر الشغل غير موجود", 404);
@@ -447,6 +450,9 @@ export async function update(id: number, input: SaveInput, userId: number) {
     input.equipmentId !== undefined
       ? await ensureEquipment(input.equipmentId)
       : await ensureEquipment(existing.equipmentId);
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    fail("أمر الشغل غير مصرح به", 404);
+  }
 
   if (input.meterReading !== undefined || input.kmMeter !== undefined) {
     await assertReadingsAllowed({
@@ -641,10 +647,16 @@ export async function listAll(params: Omit<ListParams, "page" | "pageSize">) {
   return { data, total };
 }
 
-export async function remove(id: number, userId: number) {
+export async function remove(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.maintenance.findUnique({ where: { id } });
   if (!existing) {
     fail("أمر الشغل غير موجود", 404);
+  }
+  if (scope) {
+    const eq = await prisma.equipment.findUnique({ where: { id: existing.equipmentId }, select: { projectId: true } });
+    if (eq && (eq.projectId == null || !scope.includes(eq.projectId))) {
+      fail("أمر الشغل غير مصرح به", 404);
+    }
   }
   await prisma.maintenance.delete({ where: { id } });
   await logAudit(userId, "Maintenance", id, "DELETE", { date: existing.date });

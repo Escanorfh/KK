@@ -4,7 +4,7 @@ import * as partScheduleService from "./partSchedule.service";
 export async function list(req: Request, res: Response, next: NextFunction) {
   try {
     const query = (req as Request & { validatedQuery: { equipmentId: number } }).validatedQuery;
-    res.json(await partScheduleService.list(query.equipmentId));
+    res.json(await partScheduleService.list(query.equipmentId, req.scope));
   } catch (err) {
     next(err);
   }
@@ -12,7 +12,7 @@ export async function list(req: Request, res: Response, next: NextFunction) {
 
 export async function save(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await partScheduleService.create(req.body, req.user!.id);
+    const result = await partScheduleService.create(req.body, req.user!.id, req.scope);
     res.status(201).json(result);
   } catch (err) {
     next(err);
@@ -21,7 +21,7 @@ export async function save(req: Request, res: Response, next: NextFunction) {
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await partScheduleService.update(Number(req.params.id), req.body, req.user!.id);
+    const result = await partScheduleService.update(Number(req.params.id), req.body, req.user!.id, req.scope);
     res.json(result);
   } catch (err) {
     next(err);
@@ -30,7 +30,7 @@ export async function update(req: Request, res: Response, next: NextFunction) {
 
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await partScheduleService.remove(Number(req.params.id), req.user!.id));
+    res.json(await partScheduleService.remove(Number(req.params.id), req.user!.id, req.scope));
   } catch (err) {
     next(err);
   }

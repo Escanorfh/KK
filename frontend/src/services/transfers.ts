@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { getProjectScoped } from "@/lib/api";
 import type { Paginated } from "@/types";
 
 export interface Transfer {
@@ -21,15 +21,15 @@ export interface Transfer {
 }
 
 export async function listTransfers(params: Record<string, unknown> = {}) {
-  const { data } = await api.get<Paginated<Transfer>>("/transfers", { params });
+  const data = await getProjectScoped<Paginated<Transfer>>("/transfers", { params });
   return data;
 }
 export async function getTransfer(id: number) {
-  const { data } = await api.get<Transfer>(`/transfers/${id}`);
+  const data = await getProjectScoped<Transfer>(`/transfers/${id}`);
   return data;
 }
 export async function getTransferStats() {
-  const { data } = await api.get<{ total: number; pending: number; approved: number; completed: number; rejected: number }>("/transfers/stats");
+  const data = await getProjectScoped<{ total: number; pending: number; approved: number; completed: number; rejected: number }>("/transfers/stats");
   return data;
 }
 export async function createTransfer(payload: Record<string, unknown>) {

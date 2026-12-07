@@ -34,16 +34,19 @@ type SaveInput = {
   status?: "NEW" | "IN_PROGRESS" | "DONE" | "WAITING_PARTS";
 };
 
-async function ensureEquipment(equipmentId: number) {
+async function ensureEquipment(equipmentId: number, scope?: number[] | null) {
   const equipment = await prisma.equipment.findUnique({ where: { id: equipmentId } });
   if (!equipment) {
     fail("المعدة غير موجودة", 404);
   }
+  if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
+    fail("المعدة غير مصرح بها", 404);
+  }
   return equipment;
 }
 
-export async function create(input: SaveInput & { date: string; equipmentId: number; description: string }, userId: number) {
-  const equipment = await ensureEquipment(input.equipmentId);
+export async function create(input: SaveInput & { date: string; equipmentId: number; description: string }, userId: number, scope?: number[] | null) {
+  const equipment = await ensureEquipment(input.equipmentId, scope);
 
   const record = await prisma.fault.create({
     data: {
@@ -68,15 +71,18 @@ export async function create(input: SaveInput & { date: string; equipmentId: num
   return { record };
 }
 
-export async function update(id: number, input: SaveInput, userId: number) {
+export async function update(id: number, input: SaveInput, userId: number, scope?: number[] | null) {
   const existing = await prisma.fault.findUnique({ where: { id } });
   if (!existing) {
     fail("العطل غير موجود", 404);
   }
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("العطل غير مصرح به", 404);
+  }
 
   let derived: { projectId?: number | null; sectorId?: number | null } = {};
   if (input.equipmentId !== undefined && input.equipmentId !== existing.equipmentId) {
-    const equipment = await ensureEquipment(input.equipmentId);
+    const equipment = await ensureEquipment(input.equipmentId, scope);
     derived = { projectId: equipment.projectId, sectorId: equipment.sectorId };
   }
 
@@ -171,10 +177,13 @@ export async function list(params: ListParams) {
   return { data, total, page: params.page, pageSize: params.pageSize };
 }
 
-export async function remove(id: number, userId: number) {
+export async function remove(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.fault.findUnique({ where: { id } });
   if (!existing) {
     fail("العطل غير موجود", 404);
+  }
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    fail("العطل غير مصرح به", 404);
   }
   await prisma.fault.delete({ where: { id } });
   await logAudit(userId, "Fault", id, "DELETE", { date: existing.date });

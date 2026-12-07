@@ -1,5 +1,5 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import type { User } from "@/types";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import type { Project, User } from "@/types";
 import {
   lockOutboxWorker,
   unlockOutboxWorker,
@@ -9,13 +9,27 @@ import {
   releaseSessionCoordinationLock,
 } from "@/lib/offline/queue";
 import { listOutbox } from "@/lib/offline/db";
-import { handleSessionTransition, safeClearKvCoordinated } from "@/lib/api";
+import {
+  handleSessionTransition,
+  safeClearKvCoordinated,
+  setActiveProjectId as setActiveProjectModuleId,
+  beginActiveProjectChange,
+} from "@/lib/api";
+import { projectOptions } from "@/services/projects";
+
+const ACTIVE_PROJECT_KEY = "efms_active_project";
 
 interface AuthContextValue {
   token: string | null;
   user: User | null;
+  activeProjectId: number | null;
+  activeProjectName: string | null;
+  availableProjects: Project[];
+  isProjectOptionsLoading: boolean;
+  selectProject: (projectId: number) => Promise<void>;
+  switchProject: (projectId: number) => Promise<void>;
+  clearActiveProject: () => void;
   login: (token: string, user: User) => Promise<void>;
-  /** Returns true if logout succeeded, false if blocked by pending outbox items. */
   logout: () => Promise<boolean>;
 }
 
@@ -36,53 +50,153 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
 
+  // ── Active Project Context (Phase B) ──
+  const [activeProjectId, setActiveProjectIdState] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem(ACTIVE_PROJECT_KEY);
+      const parsed = raw ? (JSON.parse(raw) as { id?: number }) : null;
+      return parsed?.id ?? null;
+    } catch {
+      return null;
+    }
+  });
+  const [activeProjectName, setActiveProjectName] = useState<string | null>(() => {
+    try {
+      const raw = localStorage.getItem(ACTIVE_PROJECT_KEY);
+      const parsed = raw ? (JSON.parse(raw) as { name?: string }) : null;
+      return parsed?.name ?? null;
+    } catch {
+      return null;
+    }
+  });
+  const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
+  const [isProjectOptionsLoading, setIsProjectOptionsLoading] = useState(false);
+
+  // تحميل المشاريع المتاحة حسب الدور (backend هو المصدر النهائي للصلاحية)
+  useEffect(() => {
+    let cancelled = false;
+    if (!token || !user) {
+      setAvailableProjects([]);
+      return;
+    }
+    setIsProjectOptionsLoading(true);
+    (async () => {
+      try {
+        if (user.role === "ROOT") {
+          const opts = await projectOptions();
+          if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })));
+        } else {
+          // ADMIN/MANAGER/USER: من ملفه الشخصي (UserProject) المرتبط بجلسة backend
+          const mapped = (user.projects ?? []).map((p) => ({ id: p.id, code: null, name: p.name }));
+          if (!cancelled) setAvailableProjects(mapped);
+        }
+      } catch {
+        if (!cancelled) setAvailableProjects([]);
+      } finally {
+        if (!cancelled) setIsProjectOptionsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user]);
+
+  // التحقق من صحة المشروع المحفوظ بعد Refresh (إن لم يعد ضمن المشاريع المتاحة)
+  useEffect(() => {
+    if (activeProjectId == null) return;
+    if (!token || !user) {
+      clearActiveProject();
+      return;
+    }
+    if (isProjectOptionsLoading) return;
+    const found = availableProjects.some((p) => p.id === activeProjectId);
+    if (!found) clearActiveProject();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProjectId, availableProjects, isProjectOptionsLoading, token, user]);
+
+  const selectProject = async (projectId: number): Promise<void> => {
+    const found = availableProjects.some((p) => p.id === projectId);
+    if (!found) {
+      throw new Error("PROJECT_NOT_AUTHORIZED");
+    }
+    setActiveProjectModuleId(projectId);
+    setActiveProjectIdState(projectId);
+    const proj = availableProjects.find((p) => p.id === projectId) ?? null;
+    setActiveProjectName(proj?.name ?? null);
+    localStorage.setItem(ACTIVE_PROJECT_KEY, JSON.stringify({ id: projectId, name: proj?.name ?? "" }));
+    beginActiveProjectChange();
+    await safeClearKvCoordinated();
+  };
+
+  const switchProject = async (projectId: number): Promise<void> => {
+    await selectProject(projectId);
+  };
+
+  const clearActiveProject = (): void => {
+    setActiveProjectModuleId(null);
+    setActiveProjectIdState(null);
+    setActiveProjectName(null);
+    localStorage.removeItem(ACTIVE_PROJECT_KEY);
+    beginActiveProjectChange();
+  };
+
   const login = async (newToken: string, newUser: User): Promise<void> => {
     // قفل المعالجة مؤقتاً أثناء التبديل
     lockOutboxWorker();
 
     try {
       await safeClearKvCoordinated();
+      clearActiveProject();
       localStorage.setItem("efms_token", newToken);
       localStorage.setItem("efms_user", JSON.stringify(newUser));
       setToken(newToken);
       setUser(newUser);
     } finally {
-      // فتح المعالجة للمستخدم الجديد وتفعيل المزامنة لعملياته الخاصة فقط
       unlockOutboxWorker();
       void flushOutbox();
     }
   };
 
   const logout = async (): Promise<boolean> => {
-    // 1. تفعيل القفل الذري المشترك: منع عمليات queueWrite الجديدة وانتظار العمليات الجارية
     await beginSessionCoordinationLock();
 
     try {
-      // 2. قراءة موثوقة وغير متزامنة من IndexedDB بعد التأكد من اكتمال كافة عمليات الكتابة
       await waitForInitialOutboxLoad();
       const authoritativeItems = await listOutbox();
 
       if (authoritativeItems.length > 0) {
-        // فك القفل بأمان لاستمرار عمل المستخدم وإظهار التنبيه
         releaseSessionCoordinationLock();
         return false;
       }
 
-      // 3. مسح الجلسة وتنسيق الكاش تحت نفس حماية القفل
       await handleSessionTransition("logout");
-      setToken(null);
-      setUser(null);
+      setActiveProjectModuleId(null);
+      setActiveProjectIdState(null);
+      setActiveProjectName(null);
       return true;
     } catch (err) {
       console.error("Logout check failed safely:", err);
-      // في حال الفشل في قراءة IndexedDB نمنع تسجيل الخروج ونفك القفل بأمان حفاظاً على البيانات
       releaseSessionCoordinationLock();
       return false;
     }
   };
 
   return (
-    <AuthContext.Provider value={{ token, user, login, logout }}>
+    <AuthContext.Provider
+      value={{
+        token,
+        user,
+        activeProjectId,
+        activeProjectName,
+        availableProjects,
+        isProjectOptionsLoading,
+        selectProject,
+        switchProject,
+        clearActiveProject,
+        login,
+        logout,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

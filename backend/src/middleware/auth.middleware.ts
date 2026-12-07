@@ -3,7 +3,7 @@ import type { Role } from "@prisma/client";
 import { verifyToken } from "../utils/jwt";
 import { scopeProjectIds } from "../utils/scope";
 
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
   if (!header || !header.startsWith("Bearer ")) {
     return res.status(401).json({ message: "Unauthorized" });
@@ -15,12 +15,22 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
     return res.status(401).json({ message: "Invalid or expired token" });
   }
   req.user = payload;
-  scopeProjectIds(payload)
-    .then((scope) => {
-      req.scope = scope;
-      next();
-    })
-    .catch(next);
+  const userScope = await scopeProjectIds(payload);
+  req.scope = userScope;
+
+  // Phase B: المشروع النشط يُقرأ من الهيدر (X-Active-Project-Id) ويثبّت نطاق العمل.
+  const rawActive = req.headers["x-active-project-id"];
+  const activeProjectId = Array.isArray(rawActive) ? Number(rawActive[0]) : Number(rawActive ?? 0);
+  if (Number.isFinite(activeProjectId) && activeProjectId > 0) {
+    const allowed = userScope === null ? true : userScope.includes(activeProjectId);
+    if (!allowed) {
+      return res.status(403).json({ message: "Forbidden: المشروع المختار خارج نطاق الصلاحية" });
+    }
+    req.activeProjectId = activeProjectId;
+    req.scope = [activeProjectId];
+  }
+
+  next();
 }
 
 export function requireRole(...roles: Role[]) {

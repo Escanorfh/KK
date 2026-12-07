@@ -14,7 +14,7 @@ export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from || "/dashboard";
+  const from = (location.state as { from?: string } | null)?.from || "/select";
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

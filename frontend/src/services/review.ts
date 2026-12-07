@@ -1,4 +1,4 @@
-import api from "@/lib/api";
+import api, { getProjectScoped } from "@/lib/api";
 import type { Paginated, ReviewEntity, ReviewRequest } from "@/types";
 
 export async function listReviews(params: {
@@ -8,12 +8,12 @@ export async function listReviews(params: {
   page?: number;
   pageSize?: number;
 } = {}) {
-  const { data } = await api.get<Paginated<ReviewRequest>>("/review", { params });
+  const data = await getProjectScoped<Paginated<ReviewRequest>>("/review", { params });
   return data;
 }
 
 export async function getReview(id: number) {
-  const { data } = await api.get<ReviewRequest>(`/review/${id}`);
+  const data = await getProjectScoped<ReviewRequest>(`/review/${id}`);
   return data;
 }
 
