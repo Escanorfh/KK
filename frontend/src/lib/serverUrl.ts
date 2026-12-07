@@ -19,14 +19,34 @@ export function normalizeServerUrl(url: string): string {
   return v.replace(/\/api$/i, "");
 }
 
-/** بادئة الـAPI: إعداد المستخدم ← متغيّر البناء ← 서버 محلي افتراضي */
+function isLocalHostname(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+/** بادئة الـAPI: إعداد المستخدم ← متغيّر البناء ← نفس الأصل (منشور) / localhost (تطوير محلي) */
 export function apiBase(): string {
+  const host = window.location.hostname || "";
   const stored = getServerUrl();
-  if (stored) return `${stored}/api`;
+  // عنوان localhost مخزّن من تجربة تطوير سابقة لا يُحترم على دومين منشور —
+  // كان يوجّه طلبات النسخة المنشورة إلى جهاز المطوّر (CORS + ERR_FAILED)
+  if (stored && !(isLocalHostname(hostnameOf(stored)) && !isLocalHostname(host))) {
+    return `${stored}/api`;
+  }
   const env = import.meta.env.VITE_API_BASE_URL;
   if (env) return normalizeServerUrl(env) + "/api";
-  // السيرفر المحلي يعمل على localhost:5000 — افتراضي دائمًا في Electron/Vite production
-  return "http://localhost:5000/api";
+  // الدومين المنشور: نفس الأصل — vercel.json يحوّل /api/* إلى خدمة الـbackend.
+  // التطوير المحلي (Vite على localhost): الـbackend يعمل على localhost:5000.
+  // Electron: مُعترض api.ts يفرض localhost:5000 دائمًا.
+  if (isLocalHostname(host)) return "http://localhost:5000/api";
+  return "/api";
 }
 
 export function apiRoot(): string {

@@ -102,7 +102,7 @@ api.interceptors.request.use((config) => {
   if ((window as any).electronAPI || window.process?.versions?.electron) {
     config.baseURL = "http://localhost:5000/api";
   } else {
-    config.baseURL = apiBase() || "http://localhost:5000/api";
+    config.baseURL = apiBase() || "/api";
   }
   const token = localStorage.getItem("efms_token");
   if (token) {
