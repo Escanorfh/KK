@@ -44,3 +44,6 @@ back_kk/
 
 # Vercel CLI (project link + build output)
 .vercel/
+
+.vercel
+.env*
