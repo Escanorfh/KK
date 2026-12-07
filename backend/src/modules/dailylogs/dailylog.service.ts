@@ -417,11 +417,18 @@ export async function update(id: number, input: Partial<SaveInput>, userId: numb
 
   const date = input.date ? toDate(input.date) : existing.date;
 
-  const conflict = await prisma.dailyLog.findFirst({
-    where: { date, equipmentId, NOT: { id } },
-  });
-  if (conflict) {
-    throw Object.assign(new Error("يوجد سجل آخر لنفس المعدة في نفس التاريخ"), { status: 409 });
+  // فقط نتحقق من التعارض إذا تغير التاريخ أو المعدة؛ السجل الحالي لا يُحسب تعارضاً مع نفسه
+  const existingDateStr = existing.date ? existing.date.toISOString().slice(0, 10) : null;
+  const dateChanged = input.date !== undefined && input.date !== existingDateStr;
+  const equipmentChanged = input.equipmentId !== undefined && input.equipmentId !== existing.equipmentId;
+
+  if (dateChanged || equipmentChanged) {
+    const conflict = await prisma.dailyLog.findFirst({
+      where: { date, equipmentId, NOT: { id } },
+    });
+    if (conflict) {
+      throw Object.assign(new Error("يوجد سجل آخر لنفس المعدة في نفس التاريخ"), { status: 409 });
+    }
   }
 
   if (equipment.trackingMode !== "KM") {
