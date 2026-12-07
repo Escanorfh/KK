@@ -33,14 +33,36 @@ import { isDesktopMode } from "./config/runtimeMode";
 const app = express();
 
 // CORS_ORIGIN قائمة مفصولة بفواصل: واجهة Vercel + التطبيق المحلي + نسخة سطح المكتب
-// بدون قيمة: نردّ نفس الأصل المطلوب (يشمل http://127.0.0.1:43124 بتاع الـ .exe)
+// بدون قيمة: نسمح لكل أصل محلي (localhost/127.0.0.1/Electron) ونُردّ أصل الطلب للباقي
 const corsOrigins = (process.env.CORS_ORIGIN || "")
   .split(",")
   .map((value) => value.trim())
   .filter(Boolean);
 
 app.use(helmet());
-app.use(cors({ origin: corsOrigins.length ? corsOrigins : true }));
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      // Electron غالبًا ما يرسل Origin فارغًا أو file:// — نسماح به دائمًا
+      if (!origin) return callback(null, true);
+      // السماح بكل أصل محلي (تطبيق Electron + المتصفح المحلي)
+      if (
+        origin.includes("localhost") ||
+        origin.includes("127.0.0.1") ||
+        origin.includes("electron") ||
+        origin.startsWith("file://")
+      ) {
+        return callback(null, true);
+      }
+      // أصل محدد في CORS_ORIGIN أو إرجاع أصل الطلب
+      if (corsOrigins.length) {
+        return callback(null, corsOrigins.includes(origin) ? origin : corsOrigins[0]);
+      }
+      return callback(null, origin);
+    },
+    credentials: true,
+  })
+);
 app.use(express.json({ limit: "12mb" }));
 app.use(morgan("dev"));
 

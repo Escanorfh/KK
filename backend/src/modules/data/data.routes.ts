@@ -15,6 +15,8 @@ router.use(requireAuth, requireRole("ROOT"));
 router.get("/stats", dataController.stats);
 router.get("/imports", dataController.listImports);
 router.get("/export/:entity", dataController.exportData);
+router.get("/export-sqlite", dataController.exportSqlite);
+router.get("/export-project/:id", dataController.exportProject);
 router.post("/import/:entity", upload.single("file"), dataController.importData);
 router.post("/sync-projects", dataController.syncProjects);
 router.delete("/imports/:id", dataController.deleteImport);

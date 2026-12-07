@@ -18,6 +18,8 @@ import ReviewPage from "./pages/review/ReviewPage";
 import ProjectsPage from "./pages/projects/ProjectsPage";
 import UsersPage from "./pages/users/UsersPage";
 import DataManagementPage from "./pages/data-management/DataManagementPage";
+import ApiDocsPage from "./pages/api-docs/ApiDocsPage";
+import ProjectInventoryPage from "./pages/inventory/ProjectInventoryPage";
 import AppLayout from "./components/layout/AppLayout";
 import RequireAuth from "./components/RequireAuth";
 import RequireProject from "./components/RequireProject";
@@ -49,19 +51,59 @@ export default function App() {
         >
           {/* مساحة العمل: تتطلب مشروعًا نشطًا (Phase B) */}
           <Route element={<RequireProject />}>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/day" element={<DayPage />} />
-            <Route path="/data-day" element={<DataDayPage />} />
+            <Route path="/" element={<Navigate to="/work" replace />} />
+            <Route path="/dashboard" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <DashboardPage />
+              </RequireAuth>
+            } />
+            <Route path="/day" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <DayPage />
+              </RequireAuth>
+            } />
+            <Route path="/data-day" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <DataDayPage />
+              </RequireAuth>
+            } />
             <Route path="/work" element={<WorkPage />} />
             <Route path="/data-work" element={<DataWorkPage />} />
-            <Route path="/faults" element={<FaultsPage />} />
-            <Route path="/oil-alerts" element={<OilAlertsPage />} />
-            <Route path="/oil-consumptions" element={<OilConsumptionsPage />} />
-            <Route path="/equipment" element={<EquipmentPage />} />
-            <Route path="/transfers" element={<TransfersPage />} />
-            <Route path="/repair-orders" element={<RepairOrdersPage />} />
-            <Route path="/need-requests" element={<NeedRequestsPage />} />
+            <Route path="/faults" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <FaultsPage />
+              </RequireAuth>
+            } />
+            <Route path="/oil-alerts" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <OilAlertsPage />
+              </RequireAuth>
+            } />
+            <Route path="/oil-consumptions" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <OilConsumptionsPage />
+              </RequireAuth>
+            } />
+            <Route path="/equipment" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <EquipmentPage />
+              </RequireAuth>
+            } />
+            <Route path="/transfers" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <TransfersPage />
+              </RequireAuth>
+            } />
+            <Route path="/repair-orders" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <RepairOrdersPage />
+              </RequireAuth>
+            } />
+            <Route path="/need-requests" element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <NeedRequestsPage />
+              </RequireAuth>
+            } />
             <Route
               path="/review"
               element={
@@ -78,6 +120,15 @@ export default function App() {
                 </RequireAuth>
               }
             />
+            {/* مخزون المشروع — صفحة جديدة من الريموت: بيانات حسب المشروع */}
+            <Route
+              path="/inventory"
+              element={
+                <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                  <ProjectInventoryPage />
+                </RequireAuth>
+              }
+            />
           </Route>
 
           {/* استثناءات — خارج مساحة العمل (Global/Admin): محكمة بأدوارها الحالية فقط */}
@@ -89,11 +140,18 @@ export default function App() {
               </RequireAuth>
             }
           />
-          <Route path="/projects" element={<RequireAuth><ProjectsPage /></RequireAuth>} />
+          <Route
+            path="/projects"
+            element={
+              <RequireAuth roles={["ROOT", "ADMIN", "MANAGER", "USER"]}>
+                <ProjectsPage />
+              </RequireAuth>
+            }
+          />
           <Route
             path="/users"
             element={
-              <RequireAuth roles={["ROOT"]}>
+              <RequireAuth roles={["ROOT", "ADMIN"]}>
                 <UsersPage />
               </RequireAuth>
             }
@@ -103,6 +161,14 @@ export default function App() {
             element={
               <RequireAuth roles={["ROOT"]}>
                 <DataManagementPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/api-docs"
+            element={
+              <RequireAuth roles={["ROOT"]}>
+                <ApiDocsPage />
               </RequireAuth>
             }
           />

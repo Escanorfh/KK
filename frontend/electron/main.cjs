@@ -3,7 +3,7 @@
 try {
   require("node:fs").writeFileSync("C:\\Users\\Nour\\AppData\\Local\\Temp\\EFMS_ENTRY_PROOF.txt", "PROOF_AT_" + new Date().toISOString() + "\n");
 } catch(e) {}
-const { app, BrowserWindow, Menu, shell } = require("electron");
+const { app, BrowserWindow, Menu, shell, ipcMain } = require("electron");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -146,6 +146,50 @@ function showUnexpectedServerError(err) {
     `حدث خطأ غير متوقع أثناء تشغيل خادم الواجهة المحلي:\n${err && err.message ? err.message : String(err)}`
   );
 }
+
+// معالج جلب البيانات من السيرفر المحلي عبر Node.js (يتجاوز قيود الـ Renderer/CORS)
+ipcMain.handle("fetch-data", async (_event, { url, options }) => {
+  try {
+    const u = new URL(url);
+    const headers = { ...(options?.headers || {}) };
+    const reqOptions = {
+      hostname: u.hostname,
+      port: u.port || (u.protocol === "https:" ? "443" : "80"),
+      path: u.pathname + u.search,
+      method: options?.method || "GET",
+      headers,
+      timeout: 10000,
+    };
+
+    return new Promise((resolve, reject) => {
+      const req = http.request(reqOptions, (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const buffer = Buffer.concat(chunks);
+          try {
+            if (options?.responseType === "blob") {
+              resolve({ kind: "blob", data: buffer.toString("base64") });
+            } else {
+              resolve(JSON.parse(buffer.toString()));
+            }
+          } catch {
+            resolve(buffer.toString());
+          }
+        });
+      });
+      req.on("error", (err) => reject(err.message || String(err)));
+      req.on("timeout", () => {
+        req.destroy();
+        reject("Request timed out");
+      });
+      if (options?.data) req.write(JSON.stringify(options.data));
+      req.end();
+    });
+  } catch (err) {
+    throw new Error(err?.message || String(err));
+  }
+});
 
 async function startApplication() {
   let server;

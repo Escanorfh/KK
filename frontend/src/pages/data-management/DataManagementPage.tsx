@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { cn, todayLocal } from "@/lib/utils";
 import { api, getApiError } from "@/lib/api";
+import { queueWrite } from "@/lib/offline/queue";
 import { readDailyLogPreview, extractTitleProjectSector } from "@/lib/excelImport";
 
 type ImportEntity = "projects" | "equipments" | "dailylogs" | "maintenance" | "partschedules";
@@ -225,6 +226,7 @@ const ENTITY_CARDS: {
 ];
 
 export default function DataManagementPage() {
+  const [sqliteExportErrors, setSqliteExportErrors] = useState<{ done: boolean; errorCount: number } | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<{ entity: string; result: ImportResult } | null>(null);
@@ -283,9 +285,89 @@ export default function DataManagementPage() {
     }
   };
 
-  const openImport = (entity: ImportEntity) => {
-    pendingEntity.current = entity;
-    fileRef.current?.click();
+  const handleExportSqlite = async () => {
+    setBusy("export-sqlite");
+    try {
+      const res = await api.get("/data/export-sqlite", { responseType: "blob" });
+      const errCount = res.headers?.["x-export-errors"] ?? res.headers?.["X-Export-Errors"] ?? 0;
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sarf-export-${todayLocal()}.sqlite`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      const n = Number(errCount);
+      if (n > 0) {
+        toast.error(`تم التصدير ولكن تعذر تصدير ${n} صف/سطر — راجع تقرير الأخطاء أدناه`);
+      } else {
+        toast.success("تم تصدير كل البيانات إلى SQLite بنجاح");
+      }
+      setSqliteExportErrors({ done: true, errorCount: n });
+    } catch (err) {
+      toast.error(getApiError(err));
+      setSqliteExportErrors({ done: true, errorCount: 0 });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleExportAllProjects = async () => {
+    setBusy("export-all-projects");
+    console.log("DEBUG: Starting Export process");
+    try {
+      const token = localStorage.getItem("efms_token");
+      console.log("DEBUG: Fetching projects...");
+      const res = await api.get<{ id: number; name: string }[]>("/projects", {
+        headers: { 'Authorization': token ? `Bearer ${token}` : '' }
+      });
+      console.log("DEBUG: Full response:", res);
+      console.log("DEBUG: Keys in res.data:", Object.keys(res.data));
+      // محاولة البحث عن أي مفتاح يحتوي على مصفوفة
+      const projects = Array.isArray(res.data) 
+        ? res.data 
+        : Object.values(res.data as any).find(v => Array.isArray(v));
+      console.log("DEBUG: Projects found:", projects?.length);
+
+      if (!projects || projects.length === 0) {
+        toast.error("لا توجد مشاريع للتصدير");
+        return;
+      }
+
+      for (const p of projects) {
+        console.log(`DEBUG: Exporting ${p.name}...`);
+        try {
+          const res = await api.get(`/data/export-project/${p.id}`, { 
+            responseType: "blob",
+            headers: { 'Authorization': token ? `Bearer ${token}` : '' }
+          });
+          console.log(`DEBUG: Exported ${p.name}, size: ${res.data.size}`);
+          const url = URL.createObjectURL(res.data);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${p.name} NEW.xlsm`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        } catch (err) {
+          console.error(`DEBUG: Error exporting ${p.name}:`, err);
+          await queueWrite({
+            kind: "export-project",
+            method: "get",
+            url: `/data/export-project/${p.id}`,
+            data: { projectName: p.name },
+          });
+        }
+      }
+    } catch (err) {
+      console.error("DEBUG: Fatal error in export process:", err);
+      toast.error("حدث خطأ أثناء التصدير");
+    } finally {
+      setBusy(null);
+      console.log("DEBUG: Export process finished");
+    }
   };
 
   const handleSyncProjects = async () => {
@@ -502,6 +584,38 @@ export default function DataManagementPage() {
           استيراد وتصدير ملفات Excel (xlsx / xls / xlsm) و CSV لكل الجداول + مسح البيانات — تقدر تختار أكتر من ملف مرة
           واحدة ولو الملف فيه شيتات متعددة بتختار الشيت قبل الاستيراد — صلاحية ROOT فقط
         </p>
+        <div className="flex items-center gap-2 mt-2">
+          <button
+            onClick={handleExportSqlite}
+            disabled={busy === "export-sqlite" || busy !== null}
+            className="flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-300 px-3 py-2 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            {busy === "export-sqlite" ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Database size={14} />
+            )}
+            تصدير إلى SQLite
+          </button>
+          <button
+            onClick={handleExportAllProjects}
+            disabled={busy === "export-all-projects" || busy !== null}
+            className="flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-slate-300 px-3 py-2 hover:bg-slate-50 transition-colors disabled:opacity-50"
+          >
+            {busy === "export-all-projects" ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <Download size={14} />
+            )}
+            تصدير كل المشاريع (XLSM)
+          </button>
+          {sqliteExportErrors && sqliteExportErrors.done && sqliteExportErrors.errorCount > 0 && (
+            <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-700 flex items-center gap-2">
+              <AlertTriangle size={13} />
+              <span>تعذر تصدير {sqliteExportErrors.errorCount} صف/سطر — راجع سجل الأخطاء في المتصفح</span>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -556,20 +670,7 @@ export default function DataManagementPage() {
                     )}
                     تحديث من المدرين
                   </button>
-                ) : (
-                  <button
-                    onClick={() => openImport(card.entity)}
-                    disabled={busy !== null}
-                    className="flex items-center gap-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white px-3 py-2 hover:bg-primary-700 transition-colors disabled:opacity-50"
-                  >
-                    {busy === `import:${card.entity}` ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <Upload size={14} />
-                    )}
-                    استيراد
-                  </button>
-                )}
+                ) : null}
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100">

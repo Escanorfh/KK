@@ -533,6 +533,8 @@ interface ListParams {
   status?: "NEW" | "IN_PROGRESS" | "DONE" | "WAITING_PARTS";
   workType?: "MAINTENANCE" | "REPAIR";
   scope?: number[] | null;
+  actorRole?: string;
+  actorId?: number;
   page: number;
   pageSize: number;
 }
@@ -564,8 +566,26 @@ function buildWhere({
   status,
   workType,
   scope,
+  actorRole,
+  actorId,
 }: FilterParams): Prisma.MaintenanceWhereInput {
   const and: Prisma.MaintenanceWhereInput[] = [];
+
+  // Visibility Logic: GPS data is only visible to ROOT and the GPS user themselves.
+  if (actorRole !== "ROOT") {
+    if (actorRole === "GPS" && actorId != null) {
+      // GPS sees only their own data
+      and.push({ userId: actorId });
+    } else {
+      // Others see everything EXCEPT data written by ANY GPS user
+      and.push({
+        OR: [
+          { userId: null },
+          { user: { role: { not: "GPS" } } }
+        ]
+      });
+    }
+  }
 
   if (date) and.push({ date: toDate(date) });
   if (dateFrom || dateTo) {

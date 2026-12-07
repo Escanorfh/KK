@@ -21,6 +21,7 @@ enum Role {
   ADMIN
   MANAGER
   USER
+  GPS
 
   @@schema("core")
 }

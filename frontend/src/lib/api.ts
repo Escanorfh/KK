@@ -98,8 +98,12 @@ function isCacheableGet(config: InternalAxiosRequestConfig) {
 }
 
 api.interceptors.request.use((config) => {
-  // عنوان السيرفر قابل للتغيير من الإعدادات دون إعادة بناء
-  config.baseURL = apiBase();
+  // في Electron، تجاهل أي عنوان مخزن في localStorage واستخدم localhost:5000 دائمًا
+  if ((window as any).electronAPI || window.process?.versions?.electron) {
+    config.baseURL = "http://localhost:5000/api";
+  } else {
+    config.baseURL = apiBase() || "http://localhost:5000/api";
+  }
   const token = localStorage.getItem("efms_token");
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;

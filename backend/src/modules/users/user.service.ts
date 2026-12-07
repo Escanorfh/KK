@@ -22,7 +22,7 @@ function fail(message: string, status: number): never {
 
 async function validateProjects(role: Role, projectIds: number[]): Promise<number[]> {
   const unique = [...new Set(projectIds)];
-  if (role === "ROOT" || role === "ADMIN") return [];
+  if (role === "ROOT" || role === "ADMIN" || role === "GPS") return [];
 
   if (unique.length) {
     const found = await prisma.project.findMany({
@@ -70,7 +70,7 @@ export async function create(
     name: string;
     email: string;
     password: string;
-    role: "ADMIN" | "MANAGER" | "USER";
+    role: "ADMIN" | "MANAGER" | "USER" | "GPS";
     projectIds?: number[];
   },
   actorId: number
@@ -108,7 +108,7 @@ export async function update(
   input: {
     name?: string;
     email?: string;
-    role?: "ADMIN" | "MANAGER" | "USER";
+    role?: "ADMIN" | "MANAGER" | "USER" | "GPS";
     active?: boolean;
     password?: string;
     projectIds?: number[];

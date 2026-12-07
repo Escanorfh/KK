@@ -1,4 +1,4 @@
-export type Role = "ROOT" | "ADMIN" | "MANAGER" | "USER";
+export type Role = "ROOT" | "ADMIN" | "MANAGER" | "USER" | "GPS";
 
 export type TrackingMode = "HOURS" | "KM" | "BOTH";
 
