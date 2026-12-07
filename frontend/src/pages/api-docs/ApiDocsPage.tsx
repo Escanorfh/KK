@@ -15,6 +15,7 @@ const GROUP_LABELS: Record<string, string> = {
   "التصدير": "التصدير والاستيراد (Data Export/Import)",
   "البيانات": "السجلات والإحصائيات (Data & Stats)",
   "النظام": "النظام والصحة (System & Health)",
+  "المدرين": "التكامل مع نظام المديرين (Managers)",
 };
 
 const GROUP_COLORS: Record<string, string> = {
@@ -23,6 +24,7 @@ const GROUP_COLORS: Record<string, string> = {
   "التصدير": "text-purple-600",
   "البيانات": "text-slate-600",
   "النظام": "text-amber-600",
+  "المدرين": "text-orange-600",
 };
 
 interface ApiEndpoint {
@@ -156,7 +158,143 @@ const ENDPOINTS: ApiEndpoint[] = [
     auth: false,
     group: "النظام",
   },
+
+  // --- التكامل مع نظام المديرين (EFMS ← Managers) ---
+  {
+    method: "GET",
+    path: "{{MANAGERS_API_URL}}/requisitions/projects",
+    description: "جلب المشاريع المصرّح بها للتوكن مع قطاعاتها (rooms) في نظام المديرين.",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "GET",
+    path: "{{MANAGERS_API_URL}}/requisitions/sectors",
+    description: "جلب قطاعات طلبات الاحتياج المصرّح بها للتوكن (المصدر الصحيح لمعرّف room_id).",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "POST",
+    path: "{{MANAGERS_API_URL}}/requisitions",
+    description: "إنشاء طلب احتياج جديد في نظام المديرين (انظر نموذج JSON بالأسفل).",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "PUT",
+    path: "{{MANAGERS_API_URL}}/requisitions/:id",
+    description: "تحديث طلب احتياج مرسل مسبقًا (القسم/الملاحظات/البنود).",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "DELETE",
+    path: "{{MANAGERS_API_URL}}/requisitions/:id",
+    description: "حذف طلب احتياج من نظام المديرين.",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "POST",
+    path: "{{MANAGERS_API_URL}}/repair-orders",
+    description: "إنشاء أمر إصلاح جديد في نظام المديرين (انظر نموذج JSON بالأسفل).",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "PUT",
+    path: "{{MANAGERS_API_URL}}/repair-orders/:id",
+    description: "تحديث أمر إصلاح مرسل مسبقًا (الحالة/التكلفة/تاريخ الإتمام).",
+    auth: true,
+    group: "المدرين",
+  },
+  {
+    method: "DELETE",
+    path: "{{MANAGERS_API_URL}}/repair-orders/:id",
+    description: "حذف أمر إصلاح من نظام المديرين.",
+    auth: true,
+    group: "المدرين",
+  },
 ];
+
+const REQUISITION_CREATE_JSON = `{
+  "project_id": 12,
+  "room_id": 34,
+  "department": "مخازن",
+  "notes": "طلب احتياج EFMS رقم 1042 — الجهة: مخازن",
+  "header": {
+    "requester_name": "أحمد محمد",
+    "requesting_entity": "مخازن المشروع",
+    "department": "مخازن",
+    "date": "2026-12-07"
+  },
+  "items": [
+    {
+      "item_name_model": "فلتر زيت محرك",
+      "item_code": "FLT-001",
+      "unit": "عدد",
+      "requested_quantity": 5,
+      "equipment_code_name": "EX-102 حفار",
+      "current_balance": 2,
+      "local_supply": 1,
+      "external_supply": 0,
+      "notes": "مطلوب عاجل"
+    }
+  ]
+}`;
+
+const REQUISITION_UPDATE_JSON = `{
+  "department": "مشتريات",
+  "notes": "طلب احتياج EFMS رقم 1042 — الجهة: مشتريات",
+  "items": [
+    {
+      "item_name_model": "فلتر زيت محرك",
+      "item_code": "FLT-001",
+      "unit": "عدد",
+      "requested_quantity": 5,
+      "equipment_code_name": "EX-102 حفار",
+      "current_balance": 2,
+      "local_supply": 1,
+      "external_supply": 0
+    }
+  ]
+}`;
+
+const REPAIR_ORDER_CREATE_JSON = `{
+  "item_name": "طلمبة هيدروليك",
+  "part_model": "CAT 320",
+  "item_code": "PMP-77",
+  "equipment_code": "EX-102",
+  "equipment_model": "حفار كاتربيلر 320",
+  "technical_code": "EX-102",
+  "quantity": 1,
+  "unit": "عدد",
+  "item_condition": "عاطلة",
+  "project_id": 12,
+  "project_name": "مشروع ...",
+  "site_name": "قطاع أ",
+  "requester_name": "أحمد محمد",
+  "workshop_name": "الورشة المركزية",
+  "technician_phone": "01001234567",
+  "problem_description": "تسريب زيت من الطلمبة",
+  "estimated_cost": 15000,
+  "sent_date": "2026-12-07",
+  "delivery_date": "2026-12-01",
+  "notes": "أمر إصلاح EFMS رقم 512\\nنوع العمل: خارجي\\nتاريخ الدخول: 2026-12-01"
+}`;
+
+const REPAIR_ORDER_UPDATE_JSON = `{
+  "item_name": "طلمبة هيدروليك",
+  "equipment_code": "EX-102",
+  "item_condition": "تم إصلاحها",
+  "workshop_name": "الورشة المركزية",
+  "problem_description": "تسريب زيت من الطلمبة",
+  "action_taken": "تم الفك والتركيب والاختبار",
+  "actual_cost": 14500,
+  "completion_date": "2026-12-10",
+  "notes": "أمر إصلاح EFMS رقم 512\\nتاريخ الخروج: 2026-12-10"
+}`;
 
 const METHOD_STYLES: Record<string, string> = {
   GET: "bg-blue-50 text-blue-700 border-blue-100",
@@ -175,6 +313,7 @@ export default function ApiDocsPage() {
     "التصدير",
     "البيانات",
     "النظام",
+    "المدرين",
   ] as const;
 
   const filtered = ENDPOINTS.filter((e) => {
@@ -220,6 +359,77 @@ export default function ApiDocsPage() {
               {ENDPOINTS.filter((e) => !e.auth).length}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* التكامل مع نظام المديرين */}
+      <div className="bg-white border border-orange-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div className="flex items-center gap-2">
+          <Shield size={20} className="text-orange-600" />
+          <h2 className="text-lg font-extrabold text-slate-800">
+            ربط نظام المديرين (Managers) بـ EFMS
+          </h2>
+        </div>
+        <div className="text-sm text-slate-600 space-y-2">
+          <p>
+            الاتصال خادم-لخادم: يُرسل EFMS طلباته إلى نظام المديرين برأس{" "}
+            <code
+              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-xs"
+              dir="ltr"
+            >
+              Authorization: Bearer &lt;MANAGERS_API_TOKEN&gt;
+            </code>
+          </p>
+          <p>
+            يُنشأ التوكن من لوحة تحكم نظام المديرين (مسار{" "}
+            <code dir="ltr">/admin/api-tokens</code>)، ويُخزَّن في متغيّر البيئة{" "}
+            <code dir="ltr">MANAGERS_API_TOKEN</code> على Vercel (Production) مع{" "}
+            <code dir="ltr">MANAGERS_API_URL</code> المنتهي بـ{" "}
+            <code dir="ltr">/api</code>. قيمة التوكن لا تظهر في الواجهة أبدًا لأسباب
+            أمنية — تُدار من إعدادات الاستضافة فقط.
+          </p>
+          <p>
+            الرد المتوقع عند الإنشاء: يحتوي <code dir="ltr">id</code> ورقم المستند (
+            <code dir="ltr">requisition_number</code> لطلبات الاحتياج /{" "}
+            <code dir="ltr">order_number</code> لأوامر الإصلاح). الحقول الاختيارية
+            تُرسل فقط عند توفّر قيمتها، وكل الحقول التالية مطابقة لما يبنيه EFMS فعليًّا.
+          </p>
+        </div>
+        <div className="space-y-3">
+          {[
+            {
+              title: "إنشاء طلب احتياج — POST /requisitions",
+              body: REQUISITION_CREATE_JSON,
+            },
+            {
+              title: "تحديث طلب احتياج — PUT /requisitions/:id",
+              body: REQUISITION_UPDATE_JSON,
+            },
+            {
+              title: "إنشاء أمر إصلاح — POST /repair-orders",
+              body: REPAIR_ORDER_CREATE_JSON,
+            },
+            {
+              title: "تحديث أمر إصلاح — PUT /repair-orders/:id",
+              body: REPAIR_ORDER_UPDATE_JSON,
+            },
+          ].map((ex) => (
+            <details
+              key={ex.title}
+              className="border border-slate-200 rounded-lg overflow-hidden"
+            >
+              <summary className="px-4 py-2.5 text-sm font-bold text-slate-700 cursor-pointer hover:bg-slate-50">
+                نموذج JSON — <span dir="ltr">{ex.title}</span>
+              </summary>
+              <pre
+                dir="ltr"
+                className="text-left text-xs bg-slate-900 text-emerald-100 p-4 overflow-x-auto"
+                style={{ whiteSpace: "pre" }}
+              >
+                {ex.body}
+              </pre>
+            </details>
+          ))}
         </div>
       </div>
 
