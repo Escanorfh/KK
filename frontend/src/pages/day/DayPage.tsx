@@ -19,6 +19,7 @@ const labelCls = "block text-[13px] font-semibold text-slate-600 mb-1.5";
 interface FormState {
   id: number | null;
   equipmentId: number | null;
+  date: string;
   code: string;
   equipmentName: string;
   projectId: number | null;
@@ -40,6 +41,7 @@ interface FormState {
 const emptyForm: FormState = {
   id: null,
   equipmentId: null,
+  date: "",
   code: "",
   equipmentName: "",
   projectId: null,
@@ -410,6 +412,7 @@ export default function DayPage() {
     setForm({
       id: rec.id,
       equipmentId: rec.equipmentId,
+      date: rec.date, // احتفظ بتاريخ السجل الأصلي لتجنب خطأ التكرار عند التعديل
       code: rec.equipment.code,
       equipmentName: rec.equipment.name,
       projectId: rec.projectId ?? null,
@@ -439,6 +442,7 @@ export default function DayPage() {
     setForm({
       id: null,
       equipmentId: rec.equipmentId,
+      date: rec.date,
       code: rec.equipment.code,
       equipmentName: rec.equipment.name,
       projectId: rec.equipment.project?.id ?? null,
