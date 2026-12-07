@@ -334,7 +334,12 @@ async function resolveEquipmentBatch(
   names?: Map<string, string>,
   serials?: Map<string, number>
 ) {
-  const missing = [...new Set(codes.filter((c) => c && !cache.has(c)))];
+    const serialMaxInt32 = 2147483647; // حد INT4 في PostgreSQL
+    const safeSerial = (serial: number | null | undefined): number | null =>
+      serial == null || serial > serialMaxInt32 || serial < -serialMaxInt32
+        ? null
+        : serial;
+    const missing = [...new Set(codes.filter((c) => c && !cache.has(c)))];
   if (missing.length === 0) return;
   const found = await prisma.equipment.findMany({
     where: { code: { in: missing } },
@@ -344,7 +349,7 @@ async function resolveEquipmentBatch(
     cache.set(f.code, f.id);
     // استيراد الرقم التسلسلي من شيت day للمعدات اللي ملهاش رقم —
     // ومش بنغيّر رقم موجود (التسجيل هو مصدر الترقيم التلقائي).
-    const serial = serials?.get(f.code);
+    const serial = safeSerial(serials?.get(f.code));
     if (f.serialNumber == null && serial != null) {
       try {
         await prisma.equipment.update({ where: { id: f.id }, data: { serialNumber: serial } });
@@ -773,8 +778,8 @@ export async function importEntity(
   const gn = (r: unknown[], i: number | null): number | null => (i == null ? null : numOrNull(r[i]));
 
   // ربط المعدة بمشروع/قطاع من ملفات اليومي القديمة (لو المعدة بدون مشروع)
-  const eqMeta = new Map<string, { projName: string; secName: string }>();
-  const rememberMeta = (code: string, projName: string, secName: string) => {
+  const eqMeta = new Map<string, { projName: string | null; secName: string | null }>();
+  const rememberMeta = (code: string, projName: string | null, secName: string | null) => {
     if (!code || !projName) return;
     const cur = eqMeta.get(code);
     if (cur) {
@@ -788,6 +793,7 @@ export async function importEntity(
     const differentProject: string[] = [];
     const failed: string[] = [];
     for (const [code, meta] of eqMeta) {
+      if (!meta.projName) continue;
       try {
         const eq = await prisma.equipment.findUnique({ where: { code } });
         if (!eq) continue;
@@ -1470,8 +1476,9 @@ export async function importEntity(
       date: Date;
       endDate: Date | null;
       code: string;
-      projName: string;
-      secName: string;
+      projName: string | null;
+      secName: string | null;
+      projectCode: string | null;
       orderType: string | null;
       maintenanceType: string | null;
       workshop: string | null;
@@ -1510,8 +1517,9 @@ export async function importEntity(
           date,
           endDate: parseDate(r[9]),
           code,
-          projName: str(r[3]),
-          secName: str(r[5]),
+          projName: str(r[3]) || null,
+          secName: str(r[5]) || null,
+          projectCode: str(r[3]) ? String(str(r[3])).trim().slice(0, 2) : null,
           orderType: str(r[2]) || null,
           maintenanceType: maintType,
           workshop: str(r[8]) || null,
@@ -1528,6 +1536,7 @@ export async function importEntity(
         };
       } else {
         const cWo = col(["رقم أمر الشغل", "رقم امر الشغل"]);
+        const cM = col(["م", "رقم", "الرقم", "التسلسل"]); // عمود الترقيم التلقائي
         const cDate = col(["التاريخ"]);
         const cEnd = col(["تاريخ الانتهاء"]);
         const cCode = col(["كود المعدة", "الكود"]);
@@ -1535,7 +1544,7 @@ export async function importEntity(
         const cMaintType = col(["نوع الصيانة"]);
         const cWorkshop = col(["الورشة"]);
         const cMeter = col(["العداد"]);
-        const cKm = col(["كم العداد"]);
+        const cKm = col(["كم العداد", "عداد الكياومترات", "عداد الكيلو مترات", "الكياومترات"]);
         const cStatus = col(["الحالة"]);
         const cWorkType = col(["نوع العمل"]);
         const cDesc = col(["وصف العطل"]);
@@ -1553,7 +1562,7 @@ export async function importEntity(
           );
         }
 
-        const workOrderNo = gn(r, cWo);
+        const workOrderNo = cWo != null ? gn(r, cWo) : (cM != null ? numOrNull(r[cM]) : null);
         const date = cDate != null ? parseDate(r[cDate]) : null;
         const code = g(r, cCode);
         if (!date || !code) {
@@ -1561,6 +1570,10 @@ export async function importEntity(
           continue;
         }
         const maintType = g(r, cMaintType);
+        const projName = g(r, cProj) || null;
+        const secName = g(r, cSec) || null;
+        // كود المشروع = أول رقمين من اسم المشروع (من الشمال)
+        const projectCode = projName ? String(projName).trim().slice(0, 2) : null;
         parsed = {
           key: workOrderNo != null ? `wo:${workOrderNo}` : `row:${rowNo}`,
           rowNo,
@@ -1568,8 +1581,9 @@ export async function importEntity(
           date,
           endDate: cEnd != null ? parseDate(r[cEnd]) : null,
           code,
-          projName: g(r, cProj),
-          secName: g(r, cSec),
+          projName,
+          secName,
+          projectCode,
           orderType: g(r, cOrderType) || null,
           maintenanceType: maintType || null,
           workshop: g(r, cWorkshop) || null,
@@ -1667,6 +1681,9 @@ export async function importEntity(
           description: order.description,
           action: order.action,
           notes: order.notes,
+          projectCode: order.projectCode,
+          projectName: order.projName,
+          sectorName: order.secName,
         };
         const ex = order.workOrderNo != null ? exWo.get(order.workOrderNo) : undefined;
         if (ex) {
