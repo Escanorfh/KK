@@ -2034,7 +2034,17 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
   if (!project) throw Object.assign(new Error("المشروع غير موجود"), { status: 404 });
 
   const templatePath = path.join(process.cwd(), "templates", "BaseTemplate.xlsm");
-  const workbook = XLSX.readFile(templatePath, { bookVBA: true, cellStyles: true });
+  let workbook: ReturnType<typeof XLSX.readFile>;
+  try {
+    workbook = XLSX.readFile(templatePath, { bookVBA: true, cellStyles: true });
+  } catch {
+    // القالب غير موجود في المستودع/الاستضافة (كان يعطي 500 دائمًا):
+    // نبدأ من مصنّف فارغ بشيتي day/work — الكود التالي يملأ الصفوف كما هو.
+    workbook = XLSX.utils.book_new();
+    for (const sheetName of ["day", "work"]) {
+      XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([]), sheetName);
+    }
+  }
 
   const logs = await prisma.dailyLog.findMany({
     where: { projectId },
