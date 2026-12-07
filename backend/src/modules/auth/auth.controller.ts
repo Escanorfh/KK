@@ -29,3 +29,9 @@ export async function changePassword(req: Request, res: Response, next: NextFunc
     next(err);
   }
 }
+
+/** توكن الربط الخارجي (EFMS_API_TOKEN) — للـ ROOT فقط، لعرضه/نسخه من صفحة التوثيق */
+export async function integrationToken(req: Request, res: Response) {
+  const token = (process.env.EFMS_API_TOKEN || "").trim();
+  res.json({ configured: token.length > 0, token: token.length > 0 ? token : null });
+}

@@ -7,7 +7,13 @@ import {
   Shield,
   Lock,
   Search,
+  KeyRound,
+  Copy,
+  Eye,
+  EyeOff,
 } from "lucide-react";
+import api from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 
 const GROUP_LABELS: Record<string, string> = {
   "الاستهلكات": "الاستهلكات (Oil Consumptions)",
@@ -307,6 +313,45 @@ export default function ApiDocsPage() {
   const [filter, setFilter] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
 
+  const { user } = useAuth();
+  const isRoot = user?.role === "ROOT";
+  const [efmsToken, setEfmsToken] = useState<string | null>(null);
+  const [tokenLoading, setTokenLoading] = useState(false);
+  const [tokenMissing, setTokenMissing] = useState(false);
+  const [tokenError, setTokenError] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const loadToken = async () => {
+    setTokenLoading(true);
+    setTokenMissing(false);
+    setTokenError(false);
+    try {
+      const { data } = await api.get<{ configured: boolean; token: string | null }>(
+        "/auth/integration-token"
+      );
+      if (!data.configured || !data.token) {
+        setTokenMissing(true);
+        return;
+      }
+      setEfmsToken(data.token);
+    } catch {
+      setTokenError(true);
+    } finally {
+      setTokenLoading(false);
+    }
+  };
+
+  const copyToken = async () => {
+    if (!efmsToken) return;
+    try {
+      await navigator.clipboard.writeText(efmsToken);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* الحافظة قد تكون غير متاحة في بعض السياقات */
+    }
+  };
+
   const groups = [
     "الاستهلكات",
     "المشاريع",
@@ -431,6 +476,85 @@ export default function ApiDocsPage() {
             </details>
           ))}
         </div>
+      </div>
+
+      {/* توكن EFMS للربط الخارجي */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+        <div className="flex items-center gap-2">
+          <KeyRound size={20} className="text-slate-700" />
+          <h2 className="text-lg font-extrabold text-slate-800">
+            توكن EFMS لربط الأنظمة الخارجية
+          </h2>
+        </div>
+        <div className="text-sm text-slate-600 space-y-2">
+          <p>
+            يقدّم النظام الخارجي (مثل نظام المديرين) هذا التوكن في رأس{" "}
+            <code
+              className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 text-xs"
+              dir="ltr"
+            >
+              Authorization: Bearer &lt;EFMS_API_TOKEN&gt;
+            </code>{" "}
+            للنداء على EFMS بدل توكن تسجيل الدخول (JWT) قصير العمر.
+          </p>
+          <p>
+            تُحسب النداءات على مستخدم EFMS المُعدّ في متغيّر البيئة{" "}
+            <code dir="ltr">EFMS_API_TOKEN_USERNAME</code> (وإلا أول حساب ROOT نشط)،
+            ويُخزَّن التوكن نفسه في <code dir="ltr">EFMS_API_TOKEN</code> على
+            السيرفر فقط.
+          </p>
+        </div>
+        {isRoot ? (
+          <div className="space-y-2">
+            {efmsToken ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  dir="ltr"
+                  readOnly
+                  value={efmsToken}
+                  className="flex-1 min-w-64 px-3 py-2 rounded-lg bg-slate-50 border border-slate-300 font-mono text-xs text-slate-800"
+                />
+                <button
+                  type="button"
+                  onClick={copyToken}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-sm font-bold hover:bg-slate-700"
+                >
+                  <Copy size={14} /> {copied ? "تم النسخ" : "نسخ التوكن"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEfmsToken(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 text-slate-700 text-sm font-bold hover:bg-slate-200"
+                >
+                  <EyeOff size={14} /> إخفاء
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={loadToken}
+                disabled={tokenLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-sm font-bold hover:bg-slate-700 disabled:opacity-50"
+              >
+                <Eye size={14} /> {tokenLoading ? "جارٍ التحميل..." : "إظهار التوكن"}
+              </button>
+            )}
+            {tokenMissing && (
+              <p className="text-sm text-amber-700">
+                التوكن غير مُعدّ على السيرفر بعد (EFMS_API_TOKEN فارغ).
+              </p>
+            )}
+            {tokenError && (
+              <p className="text-sm text-rose-600">
+                تعذّر جلب التوكن — حاول مجددًا.
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">
+            عرض التوكن متاح فقط لحسابات ROOT.
+          </p>
+        )}
       </div>
 
       {/* فلاتر */}
