@@ -3,12 +3,49 @@ export interface ProjectInventoryItem {
   projectId: string;
   itemName: string;
   unit: string;
-  initialBalance: number; // الكمية المصروفة من المركز الرئيسي
-  consumed: number;       // الكمية المستهلكة في أعمال الصيانة
-  remaining: number;      // الرصيد المتبقي
+  initialBalance: number; // الكمية المصروفة من المركز الرئيسي (رصيد المخزن)
+  consumed: number;       // الكمية المستهلكة في أعمال الصيانة (يُحسب محلياً من EFMS)
+  remaining: number;      // الرصيد المتبقي = initialBalance - consumed
 }
 
-// بيانات تجريبية (Mock Data) حتى تفعيل نظام المديرين
+interface StorageItem {
+  itemId: string;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  storageId: string;
+  storageName: string;
+}
+
+interface StorageBalance {
+  itemId: string;
+  itemName: string;
+  unit: string;
+  balance: number;
+  storageId: string;
+  storageName: string;
+}
+
+/**
+ * إعدادات نظام المدرين (Managers System) — EFMS يستهلك APIs المخازن من هناك.
+ * في Production تُضبط عبر Vercel Environment Variables:
+ *   MANAGERS_API_URL = عنوان نظام المدرين (مثلاً https://managers.kk.example.com/api)
+ *   MANAGERS_API_TOKEN = التوكن المولّد من نظام المدرين
+ * في Development يُستخدم mock数据 حتى يُفتح نظام المدرين.
+ */
+const MANAGERS_API_URL = import.meta.env.VITE_MANAGERS_API_URL || "";
+const MANAGERS_API_TOKEN =
+  import.meta.env.VITE_MANAGERS_API_TOKEN ||
+  "kktok_701b197b9932848b6d7206a9d974ed3a5a9eed8c80963d56";
+
+const managersHeaders = {
+  Authorization: `Bearer ${MANAGERS_API_TOKEN}`,
+  "Content-Type": "application/json",
+};
+
+/**
+ * بيانات تجريبية (Mock Data) حتى تفعيل نظام المدرين على Production.
+ */
 export const mockInventory: ProjectInventoryItem[] = [
   { id: "1", projectId: "1", itemName: "زيت محرك 15W40", unit: "لتر", initialBalance: 1000, consumed: 150, remaining: 850 },
   { id: "2", projectId: "1", itemName: "شرفنطح", unit: "لتر", initialBalance: 1000, consumed: 0, remaining: 1000 },
@@ -16,18 +53,106 @@ export const mockInventory: ProjectInventoryItem[] = [
   { id: "4", projectId: "2", itemName: "زيت محرك 15W40", unit: "لتر", initialBalance: 2000, consumed: 300, remaining: 1700 },
 ];
 
-export const getProjectInventory = async (projectId: string): Promise<ProjectInventoryItem[]> => {
-  // في المستقبل، سيتم استدعاء API لنظام المديرين هنا.
-  // حالياً، إذا لم يتم تمرير projectId، نعيد جميع الأصناف المتاحة (لأي مشروع)
-  // وذلك لأن نموذج WORK لا يحدد المشروع يدوياً، بل يتم ملؤه تلقائياً من المعدة المختارة.
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      if (!projectId || projectId === "null") {
-        resolve(mockInventory); // إرجاع جميع الأصناف إذا لم يتم تحديد مشروع
-      } else {
-        const filtered = mockInventory.filter(item => String(item.projectId) === String(projectId));
-        resolve(filtered);
+/**
+ * جلب مخزونات مشروع معين من نظام المدرين.
+ * يُستدعى APIs: GET /api/storages ثم GET /api/storages/{id}/balance لكل مخزن.
+ * لو تعطل الاتصال أو لم يُضبط MANAGERS_API_URL، يرجع mock كبديل.
+ */
+export const getProjectInventory = async (
+  projectId: string | null
+): Promise<ProjectInventoryItem[]> => {
+  // إذا لم يُضبط عنوان نظام المدرين → ارجع mock (Development)
+  if (!MANAGERS_API_URL) {
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        if (!projectId || projectId === "null") {
+          resolve(mockInventory); // إرجاع جميع الأصناف إذا لم يتم تحديد مشروع
+        } else {
+          const filtered = mockInventory.filter(
+            (item) => String(item.projectId) === String(projectId)
+          );
+          resolve(filtered);
+        }
+      }, 100);
+    });
+  }
+
+  try {
+    const base = MANAGERS_API_URL.replace(/\/$/, "");
+
+    // 1. جلب قائمة المخازن
+    const storagesRes = await fetch(`${base}/storages`, {
+      headers: managersHeaders,
+    });
+    if (!storagesRes.ok) throw new Error(`فشل جلب المخازن: ${storagesRes.status}`);
+    const storages = await storagesRes.json();
+
+    // 2. لكل مخزن، جلب رصيد الأصناف
+    const items: ProjectInventoryItem[] = [];
+    for (const storage of storages) {
+      const storageId = storage.id || storage.storageId;
+      if (!storageId) continue;
+
+      const balanceRes = await fetch(`${base}/storages/${storageId}/balance`, {
+        headers: managersHeaders,
+      });
+      if (!balanceRes.ok) continue;
+      const balances: StorageBalance[] = await balanceRes.json();
+
+      for (const b of balances) {
+        const initial = Number(b.balance ?? 0);
+        items.push({
+          id: `${storageId}-${b.itemId}`,
+          projectId: String(projectId || ""),
+          itemName: b.itemName || "صنف غير محدد",
+          unit: b.unit || "",
+          initialBalance: initial,
+          consumed: 0, // يُحسب محلياً من أعمال الصيانة في EFMS لاحقًا
+          remaining: initial,
+        });
       }
-    }, 100);
-  });
+    }
+
+    return items;
+  } catch (err) {
+    console.error("[projectInventoryService] خطأ في جلب مخازن نظام المدرين:", err);
+    // fallback إلى mock عند فشل الاتصال
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        if (!projectId || projectId === "null") {
+          resolve(mockInventory);
+        } else {
+          const filtered = mockInventory.filter(
+            (item) => String(item.projectId) === String(projectId)
+          );
+          resolve(filtered);
+        }
+      }, 100);
+    });
+  }
+};
+
+/**
+ * البحث عن صنف معين في المخازن وإرجاع رصيده.
+ * يُستدعى API: GET /api/storages/search-item?itemId=...&storageId=...
+ */
+export const searchItemBalance = async (
+  itemId: string,
+  storageId?: string
+): Promise<StorageBalance | null> => {
+  if (!MANAGERS_API_URL) return null;
+
+  try {
+    const base = MANAGERS_API_URL.replace(/\/$/, "");
+    const url = new URL(`${base}/storages/search-item`);
+    url.searchParams.set("itemId", itemId);
+    if (storageId) url.searchParams.set("storageId", storageId);
+
+    const res = await fetch(url.toString(), { headers: managersHeaders });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.error("[projectInventoryService] خطأ في البحث عن رصيد الصنف:", err);
+    return null;
+  }
 };
