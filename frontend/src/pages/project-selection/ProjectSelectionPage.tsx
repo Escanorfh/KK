@@ -59,38 +59,38 @@ export default function ProjectSelectionPage() {
           ) : availableProjects.length === 0 ? (
             <div className="py-16 text-center text-slate-500 text-sm font-semibold">لا توجد مشاريع متاحة لهذا المستخدم.</div>
           ) : (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {availableProjects.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => void handleSelect(p.id)}
-                    disabled={submittingId != null}
-                    className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
-                        <FolderKanban size={20} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
-                        {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
-                      </div>
-                    </div>
-                  </button>
-                ))}
-              </div>
-              <div className="mt-6 flex justify-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {availableProjects.map((p) => (
                 <button
-                  onClick={() => navigate("/dashboard")}
+                  key={p.id}
+                  onClick={() => void handleSelect(p.id)}
                   disabled={submittingId != null}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-800 underline underline-offset-4"
+                  className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
                 >
-                  تخطي اختيار المشروع والمتابعة
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
+                      <FolderKanban size={20} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
+                      {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
+                    </div>
+                  </div>
                 </button>
-              </div>
-            </>
+              ))}
+            </div>
           )}
+
+          <div className="mt-8 pt-6 border-t border-slate-100">
+            <button
+              onClick={() => navigate("/dashboard")}
+              disabled={submittingId != null}
+              className="w-full py-3.5 px-6 rounded-xl border-2 border-slate-300 bg-white text-slate-700 font-bold text-lg transition-all hover:border-primary-600 hover:bg-primary-50 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            >
+              <FolderKanban size={18} className="text-slate-400" />
+              تخطي اختيار المشروع والمتابعة للوحة التحكم
+            </button>
+          </div>
         </div>
       </div>
     </div>
