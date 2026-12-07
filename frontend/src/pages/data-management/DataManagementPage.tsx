@@ -649,6 +649,18 @@ export default function DataManagementPage() {
             )}
             تصدير كل المشاريع (XLSM)
           </button>
+          <button
+            onClick={() => { pendingEntity.current = "dailylogs"; fileRef.current?.click(); }}
+            className="flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-primary-300 px-3 py-2 bg-primary-50 text-primary-700 hover:bg-primary-100 transition-colors"
+          >
+            <Upload size={14} /> استيراد السجل اليومي (DAY)
+          </button>
+          <button
+            onClick={() => { pendingEntity.current = "maintenance"; fileRef.current?.click(); }}
+            className="flex items-center gap-1.5 text-xs font-semibold rounded-lg border border-primary-300 px-3 py-2 bg-primary-50 text-primary-700 hover:bg-primary-100 transition-colors"
+          >
+            <Upload size={14} /> استيراد أوامر الشغل (WORK)
+          </button>
           {sqliteExportErrors && sqliteExportErrors.done && sqliteExportErrors.errorCount > 0 && (
             <div className="rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-700 flex items-center gap-2">
               <AlertTriangle size={13} />
