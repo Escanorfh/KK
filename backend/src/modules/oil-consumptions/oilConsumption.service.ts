@@ -169,8 +169,11 @@ export async function create(input: CreateInput, userId: number, source: "MANUAL
 export async function update(id: number, input: Partial<CreateInput>, userId: number, scope?: number[] | null) {
   const existing = await prisma.oilConsumption.findUnique({ where: { id } });
   if (!existing) fail("قيد الاستهلاك غير موجود", 404);
-  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
-    fail("السجل غير مصرح به", 404);
+  if (scope) {
+    const eq = await prisma.equipment.findUnique({ where: { id: existing.equipmentId }, select: { projectId: true } });
+    if (eq && (eq.projectId == null || !scope.includes(eq.projectId))) {
+      fail("السجل غير مصرح به", 404);
+    }
   }
   if (existing.source === "MAINTENANCE") {
     fail("هذا القيد مستورد من أمر صيانة — عدّله من أمر الصيانة نفسه", 409);
@@ -208,6 +211,12 @@ export async function update(id: number, input: Partial<CreateInput>, userId: nu
 export async function remove(id: number, userId: number, scope?: number[] | null) {
   const existing = await prisma.oilConsumption.findUnique({ where: { id } });
   if (!existing) fail("قيد الاستهلاك غير موجود", 404);
+  if (scope) {
+    const eq = await prisma.equipment.findUnique({ where: { id: existing.equipmentId }, select: { projectId: true } });
+    if (eq && (eq.projectId == null || !scope.includes(eq.projectId))) {
+      fail("السجل غير مصرح به", 404);
+    }
+  }
 
   await prisma.oilConsumption.delete({ where: { id } });
   await logAudit(userId, "OilConsumption", id, "DELETE", {

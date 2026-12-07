@@ -23,7 +23,7 @@ export async function summary(req: Request, res: Response, next: NextFunction) {
 
 export async function create(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await oilConsumptionService.create(req.body, req.user!.id);
+    const result = await oilConsumptionService.create(req.body, req.user!.id, "MANUAL", null, req.scope);
     res.status(201).json(result);
   } catch (err) {
     next(err);
@@ -32,7 +32,7 @@ export async function create(req: Request, res: Response, next: NextFunction) {
 
 export async function update(req: Request, res: Response, next: NextFunction) {
   try {
-    const result = await oilConsumptionService.update(Number(req.params.id), req.body, req.user!.id);
+    const result = await oilConsumptionService.update(Number(req.params.id), req.body, req.user!.id, req.scope);
     res.json(result);
   } catch (err) {
     next(err);
@@ -41,7 +41,7 @@ export async function update(req: Request, res: Response, next: NextFunction) {
 
 export async function remove(req: Request, res: Response, next: NextFunction) {
   try {
-    res.json(await oilConsumptionService.remove(Number(req.params.id), req.user!.id));
+    res.json(await oilConsumptionService.remove(Number(req.params.id), req.user!.id, req.scope));
   } catch (err) {
     next(err);
   }

@@ -35,7 +35,7 @@ test("export row falls back projectCode then 'غير محدد'", () => {
 });
 
 test("export headers include project and sector", () => {
-  assert.ok(DAILYLOG_CSV_HEADERS.includes("المشروع:"));
+  assert.ok(DAILYLOG_CSV_HEADERS.includes("المشروع"));
   assert.ok(DAILYLOG_CSV_HEADERS.includes("القطاع"));
 });
 
