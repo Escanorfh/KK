@@ -355,7 +355,7 @@ export default function DayPage() {
     try {
       const res = await saveDailyLog({
         ...(form.id ? { id: form.id } : {}),
-        date,
+        date: form.date || date,
         equipmentId: form.equipmentId,
         endMeter: hoursApplicable ? toNumberOrNull(form.endMeter) : null,
         operatingHours: hoursApplicable ? toNumberOrNull(form.operatingHours) : null,
