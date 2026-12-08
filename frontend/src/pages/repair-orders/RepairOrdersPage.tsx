@@ -23,6 +23,7 @@ import { cn, todayLocal } from "@/lib/utils";
 import { getApiError, getApiFieldErrors } from "@/lib/api";
 import { isQueued } from "@/lib/offline/queue";
 import { lookupEquipment } from "@/services/equipments";
+import { getInventoryItems } from "@/services/inventory";
 import {
   createRepairOrder,
   updateRepairOrder,
@@ -182,6 +183,13 @@ export default function RepairOrdersPage() {
   const [lookupLoading, setLookupLoading] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
 
+  // inventory autocomplete (اسم الصنف)
+  const [itemQ, setItemQ] = useState("");
+  const [itemSuggestions, setItemSuggestions] = useState<Awaited<ReturnType<typeof getInventoryItems>>>([]);
+  const [showItemSuggestions, setShowItemSuggestions] = useState(false);
+  const [itemLookupLoading, setItemLookupLoading] = useState(false);
+  const itemBoxRef = useRef<HTMLDivElement>(null);
+
   const err = (k: string) => fieldErrors[k]?.[0];
 
   const load = useCallback(async () => {
@@ -220,6 +228,41 @@ export default function RepairOrdersPage() {
     }, 250);
     return () => clearTimeout(t);
   }, [eqQ]);
+
+  // inventory autocomplete: جلب الأصناف عند الكتابة
+  useEffect(() => {
+    if (!itemQ.trim()) {
+      setItemSuggestions([]);
+      setShowItemSuggestions(false);
+      return;
+    }
+    setItemLookupLoading(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await getInventoryItems(itemQ.trim());
+        setItemSuggestions(res);
+        setShowItemSuggestions(true);
+      } catch {
+        setItemSuggestions([]);
+      } finally {
+        setItemLookupLoading(false);
+      }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [itemQ]);
+
+  const selectItem = (item: (typeof itemSuggestions)[number]) => {
+    setForm((f) => ({
+      ...f,
+      itemName: item.itemName,
+      itemCode: item.itemCode ?? null,
+      partModel: item.itemName ?? null,
+      unit: item.unit ?? "عدد",
+    }));
+    setItemQ(item.itemName);
+    setShowItemSuggestions(false);
+    setFieldErrors((e) => ({ ...e, itemName: [] }));
+  };
 
   const selectEquipment = (eq: (typeof suggestions)[number]) => {
     setForm((f) => ({
@@ -796,16 +839,56 @@ export default function RepairOrdersPage() {
               {autoOpen && (
                 <div className="p-3 pt-0">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3">
-              <div className="md:col-span-2">
+              <div className="relative" ref={itemBoxRef}>
                 <label className={labelCls}>
                   اسم القطعة / الصنف <span className="text-red-500">*</span>
                 </label>
                 <input
-                  value={form.itemName}
-                  onChange={(e) => setForm((f) => ({ ...f, itemName: e.target.value }))}
+                  dir="rtl"
+                  value={itemQ}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setItemQ(val);
+                    setForm((f) => ({ ...f, itemName: val }));
+                  }}
+                  onFocus={() => itemSuggestions.length && setShowItemSuggestions(true)}
+                  onBlur={() => setTimeout(() => setShowItemSuggestions(false), 200)}
                   placeholder="مثال: طرمبة هيدروليك..."
-                  className={cn(inputCls, "w-full", err("itemName") && "border-red-400")}
+                  className={cn(
+                    inputCls,
+                    "font-mono w-full",
+                    err("itemName") && "border-red-400"
+                  )}
                 />
+                {itemLookupLoading && (
+                  <Loader2
+                    size={14}
+                    className="absolute left-2.5 top-9 animate-spin text-slate-400"
+                  />
+                )}
+                {showItemSuggestions && itemSuggestions.length > 0 && (
+                  <div className="absolute z-30 mt-1 w-full bg-white border border-slate-200 rounded-lg shadow-lg max-h-56 overflow-y-auto">
+                    {itemSuggestions.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => selectItem(item)}
+                        className="w-full text-right px-3 py-2 hover:bg-primary-50 border-b border-slate-100 last:border-0"
+                      >
+                        <span
+                          dir="rtl"
+                          className="text-xs text-primary-700 font-semibold"
+                        >
+                          {item.itemName}
+                        </span>
+                        <span className="text-[13px] text-slate-500 mr-2">
+                          {item.itemCode || ""}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {err("itemName") && <p className="text-xs text-red-600 mt-1">{err("itemName")}</p>}
               </div>
 
