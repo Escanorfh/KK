@@ -850,6 +850,7 @@ export default function RepairOrdersPage() {
                   value={form.itemName}
                   onChange={(e) => {
                     const val = e.target.value;
+                    console.log("[DEBUG] Input changed:", val);
                     setForm((f) => ({ ...f, itemName: val }));
                   }}
                   onFocus={() => itemSuggestions.length && setShowItemSuggestions(true)}
