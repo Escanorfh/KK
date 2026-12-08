@@ -189,6 +189,7 @@ export async function createPermit(input: CreatePermitInput): Promise<PermitDeta
     const permit = permitRes.rows[0];
     if (!permit) throw new Error("Failed to create permit");
     await insertItems(client, permit.id, input.items);
+    await updateInventoryBalances(client, input.items, input.userId);
     const detail = await getPermitDetailByIdWithClient(client, permit.id, input.userId);
     if (!detail) throw new Error("Failed to load created permit");
 
@@ -443,4 +444,82 @@ export async function softDeletePermit(id: string, userId: string, deviceId?: st
 export async function getPermitByIdRaw(id: string): Promise<PermitRow | null> {
   const res = await query<PermitRow>(`SELECT * FROM disbursement_permits WHERE id = $1 LIMIT 1`, [id]);
   return res.rows[0] ?? null;
+}
+
+export interface ItemBalanceRow {
+  center_id: string;
+  center_code: string;
+  center_name: string;
+  item_code: string;
+  item_name: string;
+  quantity: number;
+  unit_id: string | null;
+  unit_text: string | null;
+}
+
+export async function getItemBalance(itemCode: string, centerCode: string): Promise<ItemBalanceRow | null> {
+  const res = await query<ItemBalanceRow>(`
+    SELECT ib.center_id, ic.center_code, ic.name AS center_name,
+           ib.item_code, ib.item_name, ib.quantity, ib.unit_id, ib.unit_text
+    FROM item_balances ib
+    JOIN inventory_centers ic ON ic.id = ib.center_id
+    WHERE ib.item_code = $1 AND ic.center_code = $2 AND ic.deleted_at IS NULL
+    LIMIT 1
+  `, [itemCode, centerCode]);
+  return res.rows[0] ?? null;
+}
+
+export async function getItemBalancesAllCenters(itemCode: string): Promise<ItemBalanceRow[]> {
+  const res = await query<ItemBalanceRow>(`
+    SELECT ib.center_id, ic.center_code, ic.name AS center_name,
+           ib.item_code, ib.item_name, ib.quantity, ib.unit_id, ib.unit_text
+    FROM item_balances ib
+    JOIN inventory_centers ic ON ic.id = ib.center_id
+    WHERE ib.item_code = $1 AND ic.deleted_at IS NULL
+    ORDER BY ic.center_code
+  `, [itemCode]);
+  return res.rows;
+}
+
+async function updateInventoryBalances(
+  client: PoolClient,
+  items: CreatePermitInput["items"],
+  userId: string,
+): Promise<void> {
+  const mmsCenter = await client.query<{ id: string }>(
+    `SELECT id FROM inventory_centers WHERE center_code = 'MMS' AND deleted_at IS NULL LIMIT 1`,
+  );
+  const efmsCenter = await client.query<{ id: string }>(
+    `SELECT id FROM inventory_centers WHERE center_code = 'EFMS' AND deleted_at IS NULL LIMIT 1`,
+  );
+  if (mmsCenter.rows.length === 0 || efmsCenter.rows.length === 0) return;
+
+  const mmsId = mmsCenter.rows[0]!.id;
+  const efmsId = efmsCenter.rows[0]!.id;
+
+  for (const item of items) {
+    if (!item.itemCode || item.quantity == null) continue;
+
+    // Upsert MMS balance (subtract quantity disbursed from main center)
+    await client.query(
+      `INSERT INTO item_balances (center_id, item_code, item_name, quantity, unit_id, unit_text, last_updated_at, updated_by_user_id)
+       VALUES ($1, $2, $3, -$4, $5, $6, NOW(), $7)
+       ON CONFLICT (center_id, item_code)
+       DO UPDATE SET quantity = item_balances.quantity - $4,
+                      last_updated_at = NOW(),
+                      updated_by_user_id = $7`,
+      [mmsId, item.itemCode, item.itemName, item.quantity, item.unitId ?? null, item.unitText ?? null, userId],
+    );
+
+    // Upsert EFMS balance (add quantity to project center)
+    await client.query(
+      `INSERT INTO item_balances (center_id, item_code, item_name, quantity, unit_id, unit_text, last_updated_at, updated_by_user_id)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7)
+       ON CONFLICT (center_id, item_code)
+       DO UPDATE SET quantity = item_balances.quantity + $4,
+                      last_updated_at = NOW(),
+                      updated_by_user_id = $7`,
+      [efmsId, item.itemCode, item.itemName, item.quantity, item.unitId ?? null, item.unitText ?? null, userId],
+    );
+  }
 }

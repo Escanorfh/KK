@@ -8,6 +8,8 @@ import {
   getPermitDetailById,
   updatePermit,
   softDeletePermit,
+  getItemBalance,
+  getItemBalancesAllCenters,
 } from "../repositories/permit.repository";
 import { listAuditLogs } from "../repositories/audit.repository";
 import { getPermitTextValues } from "../services/permit-text-cache";
@@ -125,6 +127,26 @@ permitsRouter.delete("/api/permits/:id", async (req, res, next) => {
     const deleted = await softDeletePermit(id.data, auth.user.id, auth.device?.id ?? null);
     if (!deleted) return res.status(404).json({ error: { code: "NOT_FOUND", message: "إذن الصرف غير موجود" } });
     res.json({ data: deleted });
+  } catch (err) { next(err); }
+});
+
+permitsRouter.get("/api/inventory/balance/:itemCode", async (req, res, next) => {
+  try {
+    const itemCode = req.params.itemCode;
+    const centerCode = (req.query.center as string) ?? "EFMS";
+    const balance = await getItemBalance(itemCode, centerCode);
+    if (!balance) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "الرصيد غير موجود لهذا الصنف في المركز المحدد" } });
+    }
+    res.json({ data: balance });
+  } catch (err) { next(err); }
+});
+
+permitsRouter.get("/api/inventory/balance/:itemCode/all", async (req, res, next) => {
+  try {
+    const itemCode = req.params.itemCode;
+    const balances = await getItemBalancesAllCenters(itemCode);
+    res.json({ data: balances });
   } catch (err) { next(err); }
 });
 
