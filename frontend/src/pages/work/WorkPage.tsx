@@ -202,23 +202,10 @@ export default function WorkPage() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
-    console.log("DEBUG: Current form.projectId:", form.projectId); // للتشخيص
-    if (form.projectId) {
-      getProjectInventory(String(form.projectId))
-        .then((data) => {
-          console.log("DEBUG: Inventory data received:", data); // للتشخيص
-          setInventory(data);
-        })
-        .catch(() => setInventory([]));
-    } else {
-      setInventory([]);
-    }
-  }, [form.projectId]);
-
   // جلب الأصناف من صفحة المخزون (Site Dispense Requests / MMS) بدلاً من البيانات الثابتة
+  // إزالة getProjectInventory لتجنب التداخل مع بيانات MMS
   useEffect(() => {
-    console.log("DEBUG: Triggering listDispenseItems with projectId:", form.projectId); // إعادة تفعيل البناء
+    console.log("DEBUG: Triggering listDispenseItems with projectId:", form.projectId);
     if (!form.projectId) {
       console.log("DEBUG: No projectId, skipping API call.");
       return;
@@ -226,6 +213,7 @@ export default function WorkPage() {
     listDispenseItems(Number(form.projectId))
       .then((res: any) => {
         console.log("DEBUG: Full API response (res):", res);
+        console.log("DEBUG: Full API response JSON:", JSON.stringify(res, null, 2));
         // محاولة استخراج البيانات بغض النظر عن هيكلها
         const items = Array.isArray(res) ? res : (res.items || res.data || []);
         console.log("DEBUG: Extracted items after logic:", items);
