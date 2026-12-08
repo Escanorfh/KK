@@ -101,6 +101,10 @@ model User {
   transferRequestsReviewed  EquipmentTransferRequest[] @relation("TransferReviewer")
   transfersSubmitted  EquipmentTransfer[] @relation("TransferSubmitted")
   transfersReviewed   EquipmentTransfer[] @relation("TransferReviewed")
+  inventoryCentersCreated   InventoryCenter[] @relation("InventoryCenterCreatedBy")
+  inventoryCentersUpdated   InventoryCenter[] @relation("InventoryCenterUpdatedBy")
+  itemBalancesUpdated       ItemBalance[]     @relation("ItemBalanceUpdatedBy")
+  inventoryMovementsCreated InventoryMovement[] @relation("InventoryMovementCreatedBy")
 
   @@schema("core")
 }
@@ -460,7 +464,7 @@ model RepairPart {
   notes         String?
   /// الربط بالصنف من المخزون (لضمان عدم كتابة أسماء غير موجودة في المخزون)
   inventoryItemId Int?
-  inventoryItem   ItemBalance? @relation(fields: [inventoryItemId], references: [id])
+  inventoryItem   ItemBalance? @relation("RepairPartInventoryItem", fields: [inventoryItemId], references: [id])
   createdAt     DateTime    @default(now())
 
   @@schema("ops")
@@ -757,14 +761,15 @@ model InventoryCenter {
   centerCode    String    @unique
   isActive      Boolean   @default(true)
   createdById   Int
-  createdBy     User      @relation(fields: [createdById], references: [id])
+  createdBy     User      @relation("InventoryCenterCreatedBy", fields: [createdById], references: [id])
   updatedById   Int
-  updatedBy     User      @relation(fields: [updatedById], references: [id])
+  updatedBy     User      @relation("InventoryCenterUpdatedBy", fields: [updatedById], references: [id])
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   deletedAt     DateTime?
 
-  balances      ItemBalance[]
+  balances      ItemBalance[] @relation("ItemBalanceCenter")
+  movements     InventoryMovement[] @relation("InventoryMovementCenter")
 
   @@schema("core")
 }
@@ -773,14 +778,17 @@ model InventoryCenter {
 model ItemBalance {
   id                 Int       @id @default(autoincrement())
   centerId           Int
-  center             InventoryCenter @relation(fields: [centerId], references: [id])
+  center             InventoryCenter @relation("ItemBalanceCenter", fields: [centerId], references: [id])
   itemCode           String
   itemName           String
   quantity           Float     @default(0)
   unit               String?   @default("عدد")
   lastUpdatedAt      DateTime  @default(now())
   updatedById        Int?
-  updatedBy          User?     @relation(fields: [updatedById], references: [id])
+  updatedBy          User?     @relation("ItemBalanceUpdatedBy", fields: [updatedById], references: [id])
+
+  /// الأصناف المرتبطة بأعمال الصيانة (لإكمال العلاقة مع RepairPart.inventoryItem)
+  repairParts        RepairPart[] @relation("RepairPartInventoryItem")
 
   @@unique([centerId, itemCode])
   @@schema("core")
@@ -788,19 +796,19 @@ model ItemBalance {
 
 /// سجل حركة المخزون (للأدبي والتتبع)
 model InventoryMovement {
-  id             Int      @id @default(autoincrement())
-  centerId       Int
-  center         InventoryCenter @relation(fields: [centerId], references: [id])
-  itemCode       String
-  itemName       String
+  id            Int         @id @default(autoincrement())
+  centerId      Int
+  center        InventoryCenter @relation("InventoryMovementCenter", fields: [centerId], references: [id])
+  itemCode      String
+  itemName      String
   changeQuantity Float    /// موجبة للإضافة، سالبة للطرح
-  quantityAfter  Float    /// الرصيد بعد الحركة
-  referenceType  String   ///例如 'REPAIR_ORDER', 'TRANSFER', 'ADJUST'
-  referenceId    Int?
-  notes          String?
-  createdById    Int
-  createdBy      User     @relation(fields: [createdById], references: [id])
-  createdAt      DateTime @default(now())
+  quantityAfter Float    /// الرصيد بعد الحركة
+  referenceType String   /// 'REPAIR_ORDER', 'TRANSFER', 'ADJUST'
+  referenceId   Int?
+  notes         String?
+  createdById   Int
+  createdBy     User     @relation("InventoryMovementCreatedBy", fields: [createdById], references: [id])
+  createdAt     DateTime @default(now())
 
   @@schema("ops")
 }

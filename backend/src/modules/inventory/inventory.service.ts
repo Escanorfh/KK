@@ -108,7 +108,7 @@ export async function deductItemFromInventory({
     },
   });
 
-  await logAudit(createdById, "ItemBalance", balance.id, "DEDUCT", {
+  await logAudit(createdById, "ItemBalance", balance.id, "UPDATE", {
     itemCode,
     itemName,
     quantity,
@@ -189,7 +189,7 @@ export async function addItemToInventory({
     },
   });
 
-  await logAudit(createdById, "ItemBalance", updated.id, "ADD", {
+  await logAudit(createdById, "ItemBalance", updated.id, "UPDATE", {
     itemCode,
     itemName,
     quantity,
