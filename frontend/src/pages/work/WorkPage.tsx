@@ -214,7 +214,8 @@ export default function WorkPage() {
 
   // جلب الأصناف من صفحة المخزون (الخادم) بدلاً من البيانات الثابتة
   useEffect(() => {
-    getInventoryItems("")
+    if (!form.projectId) return;
+    getInventoryItems("", String(form.projectId))
       .then((serverItems) => {
         setInventory((prev) => {
           const merged = [...prev];

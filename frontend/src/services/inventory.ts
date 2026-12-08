@@ -17,10 +17,12 @@ export interface InventoryItem {
  */
 export const getInventoryItems = async (
   search?: string,
+  projectId?: string,
   centerCode?: string
 ): Promise<InventoryItem[]> => {
   const params: Record<string, string> = {};
   if (search) params.search = search;
+  if (projectId) params.projectId = projectId;
   if (centerCode) params.centerCode = centerCode;
 
   const { data } = await api.get<InventoryItem[]>("/inventory/items", {
