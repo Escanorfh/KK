@@ -221,6 +221,7 @@ export default function WorkPage() {
     if (!form.projectId) return;
     listDispenseItems(form.projectId)
       .then(({ items }) => {
+        console.log("DEBUG: Raw API Response items:", items); // تشخيص إضافي
         setInventory((prev) => {
           const merged = [...prev];
           items.forEach((it) => {
