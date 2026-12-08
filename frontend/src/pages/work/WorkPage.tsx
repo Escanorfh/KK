@@ -224,19 +224,20 @@ export default function WorkPage() {
       return;
     }
     listDispenseItems(Number(form.projectId))
-      .then((res) => {
-        console.log("DEBUG: Full API response:", res);
-        const items = res.items || [];
-        console.log("DEBUG: Extracted items count:", items.length);
+      .then((res: any) => {
+        console.log("DEBUG: Full API response (res):", res);
+        // محاولة استخراج البيانات بغض النظر عن هيكلها
+        const items = Array.isArray(res) ? res : (res.items || res.data || []);
+        console.log("DEBUG: Extracted items after logic:", items);
         
         setInventory((prev) => {
           const merged = [...prev];
-          items.forEach((it) => {
+          items.forEach((it: any) => {
             if (!merged.some((p) => p.itemName === it.item_name)) {
               merged.push({
                 id: String(it.item_order ?? it.id),
                 itemCode: it.item_code ?? "",
-                itemName: it.item_name,
+                itemName: it.item_name || "غير معروف",
                 unit: it.unit ?? "",
                 projectId: String(form.projectId),
                 initialBalance: Number(it.current_balance ?? 0),
@@ -247,7 +248,7 @@ export default function WorkPage() {
           });
           return merged;
         });
-        setPartNameSuggestions(items.map(it => it.item_name));
+        setPartNameSuggestions(items.map((it: any) => it.item_name || "غير معروف"));
       })
       .catch((err) => {
         console.error("DEBUG: Error fetching dispense items:", err);
