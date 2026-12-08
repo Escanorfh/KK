@@ -148,10 +148,11 @@ function parsePartsCell(v: unknown): PartsCell[] {
   const s = str(v);
   if (!s) return [];
   const out: PartsCell[] = [];
-  for (const chunk of s.split(/;|;;/)) {
+  // فواصل الأصناف في الملفات: ؛ و، و, — والكمية بعد × أو : (مثال: «زيت هيدروليك:18, زيت محرك:2»)
+  for (const chunk of s.split(/[;،,]/)) {
     const t = chunk.trim();
     if (!t) continue;
-    const m = t.match(/^(.*?)(?:\s*[x×*]\s*([\d.]+))?$/i);
+    const m = t.match(/^(.*?)(?:\s*[x×*:]\s*([\d.]+))?$/i);
     if (!m) continue;
     const name = m[1].trim();
     if (!name) continue;
@@ -2035,6 +2036,30 @@ export async function stats() {
   };
 }
 
+/** يفصل أسماء الأصناف المدمجة القديمة («زيت هيدروليك:18, زيت محرك:2») إلى بنود مستقلة */
+function expandCombinedPart(part: {
+  name: string;
+  code: string | null;
+  qty: number | null;
+  notes: string | null;
+}): { name: string; code: string | null; qty: number | null; notes: string | null }[] {
+  const chunks = part.name
+    .split(/[;،,]/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+  if (chunks.length <= 1) return [part];
+  return chunks.map((chunk, i) => {
+    const m = chunk.match(/^(.*?)(?:\s*[x×*:]\s*([\d.]+))?$/i);
+    const name = (m ? m[1] : chunk).trim() || chunk;
+    return {
+      name,
+      code: i === 0 ? part.code : null,
+      qty: m?.[2] ? Number(m[2]) : i === 0 ? part.qty : null,
+      notes: i === 0 ? part.notes : null,
+    };
+  });
+}
+
 interface WorkSheetOrder {
   workOrderNo: number | null;
   date: Date;
@@ -2099,7 +2124,9 @@ function writeMaintenanceSheet(
   let workRow = 0;
   orders.forEach((order) => {
     const recordNo = order.workOrderNo ?? ++fallbackSeq;
-    const parts = order.workParts?.length ? order.workParts : [null];
+    const storedParts = order.workParts?.length ? order.workParts : [null];
+    // بنود مدمجة قديمة في قاعدة البيانات تُفصل هنا إلى صفوف مستقلة لكل صنف
+    const parts = storedParts.flatMap((p) => (p ? expandCombinedPart(p) : [null]));
     parts.forEach((part, pi) => {
       workRow += 1;
       const row: (string | number)[] = [
