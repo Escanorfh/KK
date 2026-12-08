@@ -225,11 +225,11 @@ export default function WorkPage() {
               itemCode: it.itemCode,
               itemName: it.itemName,
               unit: it.unit ?? "",
-              projectId: "0",
+              projectId: String(form.projectId ?? "0"),
               initialBalance: 0,
               consumed: 0,
               remaining: 0,
-              } as ProjectInventoryItem);
+              } as unknown as ProjectInventoryItem);
             }
           });
           return merged;
