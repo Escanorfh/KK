@@ -2047,7 +2047,14 @@ function expandCombinedPart(part: {
     .split(/[;،,]/)
     .map((c) => c.trim())
     .filter(Boolean);
-  if (chunks.length <= 1) return [part];
+  if (chunks.length <= 1) {
+    // اسم وحيد مدمج به كمية («فلتر جاز:1»): تُنقل الكمية لعمودها ويبقى الاسم مجردًا
+    const m = part.name.match(/^(.*?)\s*[x×*:]\s*([\d.]+)$/i);
+    if (m && m[1].trim()) {
+      return [{ ...part, name: m[1].trim(), qty: part.qty ?? Number(m[2]) }];
+    }
+    return [part];
+  }
   return chunks.map((chunk, i) => {
     const m = chunk.match(/^(.*?)(?:\s*[x×*:]\s*([\d.]+))?$/i);
     const name = (m ? m[1] : chunk).trim() || chunk;
