@@ -218,10 +218,17 @@ export default function WorkPage() {
 
   // جلب الأصناف من صفحة المخزون (Site Dispense Requests / MMS) بدلاً من البيانات الثابتة
   useEffect(() => {
-    if (!form.projectId) return;
-    listDispenseItems(form.projectId)
-      .then(({ items }) => {
-        console.log("DEBUG: Raw API Response items:", items); // تشخيص إضافي
+    console.log("DEBUG: Triggering listDispenseItems with projectId:", form.projectId);
+    if (!form.projectId) {
+      console.log("DEBUG: No projectId, skipping API call.");
+      return;
+    }
+    listDispenseItems(Number(form.projectId))
+      .then((res) => {
+        console.log("DEBUG: Full API response:", res);
+        const items = res.items || [];
+        console.log("DEBUG: Extracted items count:", items.length);
+        
         setInventory((prev) => {
           const merged = [...prev];
           items.forEach((it) => {
@@ -241,7 +248,9 @@ export default function WorkPage() {
           return merged;
         });
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("DEBUG: Error fetching dispense items:", err);
+      });
   }, [form.projectId]);
 
   useEffect(() => {
