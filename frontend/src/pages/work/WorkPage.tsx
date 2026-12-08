@@ -218,7 +218,7 @@ export default function WorkPage() {
 
   // جلب الأصناف من صفحة المخزون (Site Dispense Requests / MMS) بدلاً من البيانات الثابتة
   useEffect(() => {
-    console.log("DEBUG: Triggering listDispenseItems with projectId:", form.projectId);
+    console.log("DEBUG: Triggering listDispenseItems with projectId:", form.projectId); // إعادة تفعيل البناء
     if (!form.projectId) {
       console.log("DEBUG: No projectId, skipping API call.");
       return;
