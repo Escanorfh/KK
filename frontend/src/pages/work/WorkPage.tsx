@@ -213,13 +213,11 @@ export default function WorkPage() {
 
   // جلب الأصناف من صفحة المخزون (الخادم) بدلاً من البيانات الثابتة
   useEffect(() => {
-    getInventoryItems({ search: "" })
-      .then((data) => {
-        const serverItems = data.items || data || [];
+    getInventoryItems("")
+      .then((serverItems) => {
         setInventory((prev) => {
-          const serverNames = new Set(serverItems.map((it) => it.itemName));
           const merged = [...prev];
-          serverItems.forEach((it) => {
+          serverItems.forEach((it: InventoryItem) => {
             if (!merged.some((p) => p.itemName === it.itemName)) {
               merged.push(it);
             }
