@@ -221,7 +221,7 @@ export default function WorkPage() {
           serverItems.forEach((it: InventoryItem) => {
             if (!merged.some((p) => p.itemName === it.itemName)) {
               merged.push({
-                id: it.id,
+                id: String(it.id),
                 itemCode: it.itemCode,
                 itemName: it.itemName,
                 unit: it.unit ?? null,
