@@ -194,7 +194,12 @@ export default function WorkPage() {
 
   useEffect(() => {
     projectOptions()
-      .then(setProjects)
+      .then((data) => {
+        setProjects(data);
+        if (data.length === 1) {
+          setForm((prev) => ({ ...prev, projectId: data[0].id }));
+        }
+      })
       .catch(() => {});
   }, []);
 
