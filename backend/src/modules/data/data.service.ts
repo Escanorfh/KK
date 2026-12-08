@@ -1618,6 +1618,12 @@ export async function importEntity(
       eqCache
     );
 
+    const eqProjectRows = await prisma.equipment.findMany({
+      where: { code: { in: [...new Set(orders.map((o) => o.code))] } },
+      select: { code: true, projectId: true },
+    });
+    const eqProject = new Map(eqProjectRows.map((r) => [r.code, r.projectId]));
+
     const woNos = orders.map((o) => o.workOrderNo).filter((n): n is number => n != null);
     const existingOrders =
       woNos.length > 0
@@ -1683,6 +1689,7 @@ export async function importEntity(
           date: order.date,
           endDate: order.endDate,
           equipmentId,
+          projectId: eqProject.get(order.code) ?? null,
           workType: order.workType,
           orderType: order.orderType,
           maintenanceType: order.maintenanceType,
@@ -2085,7 +2092,13 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
   });
 
   const orders = await prisma.maintenance.findMany({
-    where: { projectId },
+    // أوامر مستوردة قديمة بلا projectId: تُنسب لمشروع معدّتها
+    where: {
+      OR: [
+        { projectId },
+        { AND: [{ projectId: null }, { equipment: { projectId } }] },
+      ],
+    },
     include: { equipment: true, workParts: true },
     orderBy: [{ date: "asc" }, { id: "asc" }],
   });
@@ -2141,65 +2154,88 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
   const lastDayCol = DAILYLOG_CSV_HEADERS.length - 1;
   daySheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastDayRow, c: lastDayCol } });
 
-  // ===== شيت work (أوامر الشغل) =====
-  const workSheet = workbook.Sheets["work"];
-  if (!workSheet) throw Object.assign(new Error("الشيت 'work' غير موجود في القالب"), { status: 500 });
+  // ===== شيت work (أوامر الشغل) — بنفس تنسيق Sheet3 القديم: أعمدة ثابتة + صف لكل صنف =====
+  // الشيت يُفرَّغ أولًا (القالب الأصلي فيه نموذج استمارة بصفوف ثابتة لا تصلح للجدول)
+  const freshWorkSheet = XLSX.utils.aoa_to_sheet([]);
+  workbook.Sheets["work"] = freshWorkSheet;
+  const workSheet = freshWorkSheet;
 
-  const workHeaders = [
-    "رقم أمر الشغل",
-    "التاريخ",
-    "تاريخ الانتهاء",
-    "كود المعدة",
-    "نوع الأمر",
-    "نوع الصيانة",
-    "الورشة",
-    "العداد",
-    "كم العداد",
-    "الحالة",
-    "نوع العمل",
-    "وصف العطل",
-    "الإجراء",
-    "ملاحظات",
-    "الأصناف",
+  const excelSerial = (d: Date | null): number | "" =>
+    d ? (d.getTime() - Date.UTC(1899, 11, 30)) / 86400000 : "";
+
+  const workHeaders: (string | number)[] = [
+    66000000, "التاريخ", "داخلي", "المشروع", "كود المعدة", "المعدات",
+    "عداد الساعات", "عداد الكيلومتر", "الورشة", "تاريخ الخروج",
+    "نوع الصيانة", "الوصف", "الاجراء", "الحالة", "الصيانة", "المتابعة", "السائق",
+    66000000, "م", "الصنف", 0, 0, "الكود", "الكمية", 0, 0, "ملاحظات", 0, "", "",
   ];
+  const headerStyle = {
+    fill: { patternType: "solid", fgColor: { rgb: "FF032B5F" } },
+    font: { bold: true, color: { rgb: "FFFFFFFF" } },
+  };
 
   workHeaders.forEach((h, colIdx) => {
-    const cellRef = XLSX.utils.encode_cell({ r: 2, c: colIdx });
-    if (!workSheet[cellRef]) workSheet[cellRef] = { t: "s", v: h };
+    workSheet[XLSX.utils.encode_cell({ r: 0, c: colIdx })] = {
+      t: typeof h === "number" ? "n" : "s",
+      v: h,
+      s: headerStyle,
+    } as XLSX.CellObject;
   });
 
-  orders.forEach((order, i) => {
-    const rowIdx = 4 + i;
-    const row = [
-      order.workOrderNo ?? "",                       // 0
-      fmtDateMdY(order.date),                        // 1
-      order.endDate ? fmtDateMdY(order.endDate) : "", // 2
-      order.equipment.code,                          // 3
-      order.orderType ?? "",                         // 4
-      order.maintenanceType ?? "",                   // 5
-      order.workshop ?? "",                          // 6
-      order.meterReading ?? "",                      // 7
-      order.kmMeter ?? "",                           // 8
-      STATUS_AR[order.status] ?? order.status,       // 9
-      WORKTYPE_AR[order.workType] ?? order.workType, // 10
-      order.description ?? "",                       // 11
-      order.action ?? "",                            // 12
-      order.notes ?? "",                             // 13
-      order.workParts?.map((p: { name: string; qty: number | null }) => `${p.name}:${p.qty}`).join(", ") ?? "", // 14
-    ];
-
-    row.forEach((val, colIdx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
-      workSheet[cellRef] = {
-        t: typeof val === "number" ? "n" : "s",
-        v: val === null || val === undefined ? "" : val,
-      };
+  let fallbackSeq = 66000000;
+  let workRow = 0;
+  orders.forEach((order) => {
+    const recordNo = order.workOrderNo ?? ++fallbackSeq;
+    const parts = order.workParts?.length ? order.workParts : [null];
+    parts.forEach((part, pi) => {
+      workRow += 1;
+      const row: (string | number)[] = [
+        recordNo,                                        // 0 رقم الأمر
+        excelSerial(order.date),                         // 1 التاريخ
+        order.orderType ?? "",                           // 2 نوع الأمر
+        order.projectName ?? project.name,               // 3 المشروع
+        order.equipment.code,                            // 4 كود المعدة
+        order.sectorName ?? "",                          // 5 القطاع
+        order.meterReading ?? "",                        // 6 عداد الساعات
+        order.kmMeter ?? "",                             // 7 عداد الكيلومتر
+        order.workshop ?? "",                            // 8 الورشة
+        excelSerial(order.endDate),                      // 9 تاريخ الخروج
+        order.maintenanceType ?? "",                     // 10 نوع الصيانة
+        order.description ?? "",                         // 11 الوصف
+        order.action ?? "",                              // 12 الاجراء
+        STATUS_AR[order.status] ?? order.status,         // 13 الحالة
+        "",                                              // 14 الصيانة
+        "",                                              // 15 المتابعة
+        "",                                              // 16 السائق
+        recordNo,                                        // 17 رقم الأمر (قسم الأصناف)
+        part ? pi + 1 : "",                              // 18 م
+        part?.name ?? "",                                // 19 الصنف
+        0,                                               // 20
+        0,                                               // 21
+        part?.code ?? "",                                // 22 الكود
+        part?.qty ?? "",                                 // 23 الكمية
+        0,                                               // 24
+        0,                                               // 25
+        part?.notes ?? "",                               // 26 ملاحظات
+        0,                                               // 27
+        "",                                              // 28
+        "",                                              // 29
+      ];
+      row.forEach((val, colIdx) => {
+        const cell: XLSX.CellObject = {
+          t: typeof val === "number" ? "n" : "s",
+          v: val === null || val === undefined ? "" : val,
+        };
+        if ((colIdx === 1 || colIdx === 9) && typeof val === "number") cell.z = "m/d/yy";
+        workSheet[XLSX.utils.encode_cell({ r: workRow, c: colIdx })] = cell;
+      });
     });
   });
 
-  const lastWorkRow = orders.length > 0 ? 3 + orders.length : 3;
-  const lastWorkCol = workHeaders.length - 1;
-  workSheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastWorkRow, c: lastWorkCol } });
+  workSheet["!ref"] = XLSX.utils.encode_range({
+    s: { r: 0, c: 0 },
+    e: { r: workRow, c: workHeaders.length - 1 },
+  });
 
   // كتابة الملف كـ xlsm buffer مع الحفاظ على VBA
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsm", bookVBA: true }) as Buffer;
