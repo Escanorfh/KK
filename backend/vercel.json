@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci",
+  "devCommand": "npm run dev",
+  "functions": {
+    "src/app.ts": {
+      "maxDuration": 60,
+      "includeFiles": "backend/node_modules/.prisma/client/**"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/projects-sync",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/equipment-sync",
+      "schedule": "0 4 * * *"
+    }
+  ]
+}

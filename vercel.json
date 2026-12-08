@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
+<<<<<<< HEAD
     "api": {
       "root": "apps/api",
       "framework": "express",
@@ -11,11 +12,31 @@
       "root": "apps/web",
       "framework": "nextjs",
       "buildCommand": "cd ../.. && npm run build:web:vercel"
+=======
+    "backend": {
+      "root": "backend",
+      "framework": "express",
+      "installCommand": "npm ci",
+      "functions": {
+        "src/app.ts": {
+          "maxDuration": 60,
+          "includeFiles": "backend/node_modules/.prisma/client/**"
+        }
+      }
+    },
+    "frontend": {
+      "root": "frontend",
+      "framework": "vite",
+      "installCommand": "npm ci",
+      "buildCommand": "npm run build",
+      "outputDirectory": "dist"
+>>>>>>> c589718997b03c5974ad4eb65775b16782f83e04
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
+<<<<<<< HEAD
       "destination": { "service": "api" }
     },
     {
@@ -24,3 +45,38 @@
     }
   ]
 }
+=======
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ],
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/projects-sync",
+      "schedule": "0 3 * * *"
+    },
+    {
+      "path": "/api/cron/equipment-sync",
+      "schedule": "0 4 * * *"
+    }
+  ]
+}
+>>>>>>> c589718997b03c5974ad4eb65775b16782f83e04

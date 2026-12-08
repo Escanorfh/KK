@@ -1,0 +1,58 @@
+{
+  "name": "saraky-backend",
+  "version": "1.0.0",
+  "description": "Backend API for Saraky spare parts, oils and filters store",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "build:deploy": "prisma generate && tsc",
+    "test": "tsx --test src/app.error.test.ts src/modules/part-schedules/partSchedule.alerts.test.ts src/modules/need-requests/needRequest.sector.test.ts src/modules/sectors/sector.sync.test.ts src/modules/sectors/sector.associations.test.ts src/modules/sectors/sector.link.test.ts src/modules/sectors/sector.delete.test.ts src/modules/projects/project.list.test.ts src/modules/equipments/equipment.sector.test.ts src/modules/equipments/equipment.register.test.ts src/modules/equipments/equipment.register.auth.test.ts src/utils/projectSectorBackfill.test.ts src/utils/scope.test.ts src/utils/attestation.test.ts src/utils/assignmentHistory.test.ts src/utils/excelImport.test.ts src/utils/dailylogExport.test.ts src/utils/dataDaySourceGuard.test.ts src/modules/review/review.smoke.test.ts src/modules/review/review.approval.test.ts src/modules/transfers/transfer.smoke.test.ts src/modules/transfers/transfer.temporal.test.ts",
+    "start": "node dist/server.js",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "desktop:generate": "prisma generate --schema prisma/desktop.prisma",
+    "desktop:validate": "prisma validate --schema prisma/desktop.prisma",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "db:seed": "tsx prisma/seed.ts",
+    "import:southmed": "tsx scripts/import-southmed.ts",
+    "import:work": "tsx scripts/import-southmed-work.ts",
+    "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.1",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "multer": "^2.4.0",
+    "prisma": "^5.22.0",
+    "sql.js": "^1.17.0",
+    "xlsx": "^0.18.5",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.7",
+    "@types/morgan": "^1.9.9",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^22.7.5",
+    "tsx": "^4.19.1",
+    "typescript": "^5.6.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "@prisma/client@5.22.0": true,
+    "prisma@5.22.0": true,
+    "@prisma/engines@5.22.0": true
+  }
+}
