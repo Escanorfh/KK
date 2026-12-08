@@ -69,7 +69,7 @@ export default function ProjectInventoryPage() {
             (p) => activeEfms?.code && normName(p.code) === normName(activeEfms.code)
           );
         if (matched) setProjectId(matched.id);
-        else if (list.length === 1) setProjectId(list[0].id);
+        else if (list.length > 0) setProjectId(list[0].id);
       } catch {
         if (!cancelled) setError("تعذّر تحميل مشاريع نظام المديرين");
       }
