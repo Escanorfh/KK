@@ -48,8 +48,7 @@ import {
 } from "@/services/partSchedules";
 import { projectOptions, listSectors } from "@/services/projects";
 import { getProjectInventory, ProjectInventoryItem } from "@/services/projectInventoryService";
-import { getInventoryItems } from "@/services/inventory";
-import type { InventoryItem } from "@/services/inventory";
+import { listDispenseItems } from "@/services/projectInventoryService";
 import type { SectorRow } from "@/services/projects";
 import type { Maintenance, Project, TrackingMode } from "@/types";
 import { useProjectForm } from "@/hooks/useProjectForm";
@@ -217,32 +216,32 @@ export default function WorkPage() {
     }
   }, [form.projectId]);
 
-  // جلب الأصناف من صفحة المخزون (الخادم) بدلاً من البيانات الثابتة
+  // جلب الأصناف من صفحة المخزون (Site Dispense Requests / MMS) بدلاً من البيانات الثابتة
   useEffect(() => {
     if (!form.projectId) return;
-    getInventoryItems("", String(form.projectId))
-      .then((serverItems) => {
+    listDispenseItems(form.projectId)
+      .then(({ items }) => {
         setInventory((prev) => {
           const merged = [...prev];
-          serverItems.forEach((it: InventoryItem) => {
-            if (!merged.some((p) => p.itemName === it.itemName)) {
+          items.forEach((it) => {
+            if (!merged.some((p) => p.itemName === it.item_name)) {
               merged.push({
-              id: String(it.id),
-              itemCode: it.itemCode,
-              itemName: it.itemName,
-              unit: it.unit ?? "",
-              projectId: String(form.projectId ?? "0"),
-              initialBalance: 0,
-              consumed: 0,
-              remaining: 0,
-              } as unknown as ProjectInventoryItem);
+                id: String(it.item_order ?? it.id),
+                itemCode: it.item_code ?? "",
+                itemName: it.item_name,
+                unit: it.unit ?? "",
+                projectId: String(form.projectId),
+                initialBalance: Number(it.current_balance ?? 0),
+                consumed: 0,
+                remaining: Number(it.current_balance ?? 0),
+              } as ProjectInventoryItem);
             }
           });
           return merged;
         });
       })
       .catch(() => {});
-  }, []);
+  }, [form.projectId]);
 
   useEffect(() => {
     const pid = projectFilter ? Number(projectFilter) : undefined;
