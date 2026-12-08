@@ -225,8 +225,40 @@ export default function DataWorkPage() {
     </select>
   );
 
-  const partsTitle = (rec: Maintenance) =>
-    (rec.workParts ?? []).map((p) => (p.qty != null ? `${p.name} (${p.qty})` : p.name)).join("، ");
+  // فصل الأصناف المدمجة قديمة التخزين («زيت هيدروليك:18, زيت محرك:2») إلى بنود مستقلة للعرض
+  const expandParts = (rec: Maintenance) => {
+    const out: { name: string; code: string | null; qty: number | null; notes: string | null }[] = [];
+    for (const p of rec.workParts ?? []) {
+      const chunks = p.name
+        .split(/[;،,]/)
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (chunks.length <= 1) {
+        const m = p.name.match(/^(.*?)\s*[x×*:]\s*([\d.]+)$/);
+        if (m && m[1].trim()) {
+          out.push({
+            name: m[1].trim(),
+            code: p.code ?? null,
+            qty: p.qty ?? Number(m[2]),
+            notes: p.notes ?? null,
+          });
+        } else {
+          out.push({ name: p.name, code: p.code ?? null, qty: p.qty ?? null, notes: p.notes ?? null });
+        }
+        continue;
+      }
+      chunks.forEach((chunk, i) => {
+        const m = chunk.match(/^(.*?)(?:\s*[x×*:]\s*([\d.]+))?$/);
+        out.push({
+          name: (m ? m[1] : chunk).trim() || chunk,
+          code: i === 0 ? (p.code ?? null) : null,
+          qty: m?.[2] ? Number(m[2]) : i === 0 ? (p.qty ?? null) : null,
+          notes: i === 0 ? (p.notes ?? null) : null,
+        });
+      });
+    }
+    return out;
+  };
 
   const dField = (label: string, value: string | number | null | undefined, mono = false) => (
     <div>
@@ -293,7 +325,9 @@ export default function DataWorkPage() {
                 <th className={cn(thCls, "text-center")}>العداد النهائي</th>
                 <th className={thCls}>الحالة</th>
                 <th className={thCls}>وصف الشغل</th>
-                <th className={thCls}>قطع الغيار</th>
+                <th className={thCls}>قطع الغيار — الصنف</th>
+                <th className={thCls}>الكود</th>
+                <th className={cn(thCls, "text-center")}>الكمية</th>
                 <th className={thCls}>ملاحظات</th>
                 <th className={cn(thCls, "text-center")}>المستخدم</th>
                 <th className={cn(thCls, "text-center")}>تعديل</th>
@@ -389,6 +423,8 @@ export default function DataWorkPage() {
                 </td>
                 <td className={tfCls}>{textF("description")}</td>
                 <td className={tfCls}>{textF("part", "صنف...")}</td>
+                <td className={tfCls} />
+                <td className={tfCls} />
                 <td className={tfCls}>{textF("notes")}</td>
                 <td className={tfCls}>{textF("user")}</td>
                 <td className={cn(tfCls, "text-center")}>
@@ -407,21 +443,24 @@ export default function DataWorkPage() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={16} className="px-4 py-10 text-center text-slate-400 text-sm">
+                  <td colSpan={18} className="px-4 py-10 text-center text-slate-400 text-sm">
                     <Loader2 size={18} className="animate-spin inline ml-2" />
                     جاري تحميل أوامر الشغل...
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={16} className="px-4 py-10 text-center text-slate-400 text-sm">
+                  <td colSpan={18} className="px-4 py-10 text-center text-slate-400 text-sm">
                     لا توجد أوامر شغل مطابقة
                   </td>
                 </tr>
               ) : (
-                records.map((rec) => (
+                records.flatMap((rec) => {
+                  const displayParts = expandParts(rec);
+                  const partRows = displayParts.length ? displayParts : [null];
+                  return partRows.map((part, pi) => (
                   <tr
-                    key={rec.id}
+                    key={`${rec.id}-${pi}`}
                     onClick={() => setDetail(rec)}
                     title="اضغط لعرض تفاصيل أمر الشغل"
                     className="hover:bg-primary-50/50 transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_41px]"
@@ -472,15 +511,19 @@ export default function DataWorkPage() {
                     </td>
                     <td
                       className={cn(tdCls, "text-xs whitespace-nowrap")}
-                      title={partsTitle(rec)}
+                      title={part?.name || ""}
                     >
-                      {rec.workParts && rec.workParts.length > 0 ? (
-                        <span className="bg-slate-100 text-slate-600 font-semibold rounded-full px-2 py-0.5 text-[11px]">
-                          {rec.workParts.length}
-                        </span>
+                      {part ? (
+                        <span className="font-semibold text-slate-700">{part.name}</span>
                       ) : (
                         <span className="text-slate-300">—</span>
                       )}
+                    </td>
+                    <td className={cn(tdCls, "font-mono text-xs")} dir="ltr">
+                      {part?.code ? part.code : <span className="text-slate-300">—</span>}
+                    </td>
+                    <td className={cn(tdCls, "text-center font-mono text-xs")}>
+                      {part?.qty != null ? part.qty : <span className="text-slate-300">—</span>}
                     </td>
                     <td
                       className={cn(tdCls, "text-xs text-slate-500 max-w-[150px] truncate")}
@@ -492,19 +535,22 @@ export default function DataWorkPage() {
                       {rec.user?.name || "—"}
                     </td>
                     <td className={cn(tdCls, "text-center")}>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate("/work", { state: { edit: rec } });
-                        }}
-                        title="تعديل في شاشة WORK"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-primary-700 hover:bg-primary-100 transition-colors"
-                      >
-                        <Pencil size={14} />
-                      </button>
+                      {pi === 0 && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate("/work", { state: { edit: rec } });
+                          }}
+                          title="تعديل في شاشة WORK"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-primary-700 hover:bg-primary-100 transition-colors"
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
                     </td>
                   </tr>
-                ))
+                  ));
+                })
               )}
             </tbody>
           </table>
@@ -604,14 +650,14 @@ export default function DataWorkPage() {
               <div>
                 <div className="text-[11px] font-bold text-slate-500 mb-1.5">
                   قطع الغيار
-                  {detail.workParts && detail.workParts.length > 0 && (
+                  {expandParts(detail).length > 0 && (
                     <span className="text-slate-400 font-normal">
                       {" "}
-                      ({detail.workParts.length})
+                      ({expandParts(detail).length})
                     </span>
                   )}
                 </div>
-                {!detail.workParts || detail.workParts.length === 0 ? (
+                {expandParts(detail).length === 0 ? (
                   <p className="text-xs text-slate-400">لا توجد قطع غيار مسجلة</p>
                 ) : (
                   <div className="border border-slate-200 rounded-lg overflow-hidden">
@@ -621,9 +667,9 @@ export default function DataWorkPage() {
                       <span className="text-center">الكمية</span>
                       <span>ملاحظات</span>
                     </div>
-                    {detail.workParts.map((p, i) => (
+                    {expandParts(detail).map((p, i) => (
                       <div
-                        key={p.id ?? i}
+                        key={i}
                         className="grid grid-cols-[1fr_110px_70px_1fr] gap-2 px-3 py-2 border-b border-slate-100 last:border-0 text-[13px] text-slate-700 items-center"
                       >
                         <span className="font-semibold">{p.name}</span>
