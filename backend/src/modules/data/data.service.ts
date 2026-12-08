@@ -1511,7 +1511,11 @@ export async function importEntity(
         }
         const maintType = str(r[10]) || null;
         parsed = {
-          key: workOrderNo != null ? `wo:${workOrderNo}` : `row:${rowNo}`,
+          // تجميع بنود القطع: نفس رقم الأمر + المعدة + التاريخ = أمر واحد بعدة بنود
+          key:
+            workOrderNo != null
+              ? `wo:${workOrderNo}|${code}|${date.toISOString().slice(0, 10)}`
+              : `row:${rowNo}`,
           rowNo,
           workOrderNo,
           date,
@@ -1575,7 +1579,9 @@ export async function importEntity(
         // كود المشروع = أول رقمين من اسم المشروع (من الشمال)
         const projectCode = projName ? String(projName).trim().slice(0, 2) : null;
         parsed = {
-          key: workOrderNo != null ? `wo:${workOrderNo}` : `row:${rowNo}`,
+          // بلا تجميع برقم أمر الشغل: الرقم قد يتكرر لعدة تدخلات في نفس اليوم
+          // (كل صف = تدخّل مستقل بمعدة/وصف مختلف) — التجميع كان يفقد الصفوف.
+          key: `row:${rowNo}`,
           rowNo,
           workOrderNo,
           date,
@@ -1637,7 +1643,13 @@ export async function importEntity(
             },
           })
         : [];
-    const exWo = new Map(existingOrders.map((e) => [e.workOrderNo!, e]));
+    // هوية التدخّل للربط بالموجود: رقم الأمر + المعدة + التاريخ + وصف العطل
+    // (رقم الأمر وحده يتكرر لعدة تدخلات مختلفة في نفس اليوم)
+    const jobKey = (wo: number | null, code: string, d: Date, desc: string | null) =>
+      `${wo ?? ""}|${code}|${d.toISOString().slice(0, 10)}|${desc ?? ""}`;
+    const exWo = new Map(
+      existingOrders.map((e) => [jobKey(e.workOrderNo, e.equipment.code, e.date, e.description), e])
+    );
 
     const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
     const orderUnchanged = (ex: (typeof existingOrders)[number], o: PendingOrder) => {
@@ -1685,7 +1697,10 @@ export async function importEntity(
           projectName: order.projName,
           sectorName: order.secName,
         };
-        const ex = order.workOrderNo != null ? exWo.get(order.workOrderNo) : undefined;
+        const ex =
+          order.workOrderNo != null
+            ? exWo.get(jobKey(order.workOrderNo, order.code, order.date, order.description))
+            : undefined;
         if (ex) {
           if (!orderUnchanged(ex, order)) {
             await prisma.maintenance.update({
