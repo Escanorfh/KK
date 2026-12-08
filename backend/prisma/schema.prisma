@@ -458,6 +458,9 @@ model RepairPart {
   code          String?
   qty           Float?
   notes         String?
+  /// الربط بالصنف من المخزون (لضمان عدم كتابة أسماء غير موجودة في المخزون)
+  inventoryItemId Int?
+  inventoryItem   ItemBalance? @relation(fields: [inventoryItemId], references: [id])
   createdAt     DateTime    @default(now())
 
   @@schema("ops")
@@ -745,4 +748,59 @@ model ImportLog {
 
   @@index([entity])
   @@schema("log")
+}
+
+/// مركز مخزون (مثل MMS الرئيسي أو EFMS للمشروع)
+model InventoryCenter {
+  id            Int       @id @default(autoincrement())
+  name          String    @unique
+  centerCode    String    @unique
+  isActive      Boolean   @default(true)
+  createdById   Int
+  createdBy     User      @relation(fields: [createdById], references: [id])
+  updatedById   Int
+  updatedBy     User      @relation(fields: [updatedById], references: [id])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  balances      ItemBalance[]
+
+  @@schema("core")
+}
+
+/// رصيد صنف في مركز معين
+model ItemBalance {
+  id                 Int       @id @default(autoincrement())
+  centerId           Int
+  center             InventoryCenter @relation(fields: [centerId], references: [id])
+  itemCode           String
+  itemName           String
+  quantity           Float     @default(0)
+  unit               String?   @default("عدد")
+  lastUpdatedAt      DateTime  @default(now())
+  updatedById        Int?
+  updatedBy          User?     @relation(fields: [updatedById], references: [id])
+
+  @@unique([centerId, itemCode])
+  @@schema("core")
+}
+
+/// سجل حركة المخزون (للأدبي والتتبع)
+model InventoryMovement {
+  id             Int      @id @default(autoincrement())
+  centerId       Int
+  center         InventoryCenter @relation(fields: [centerId], references: [id])
+  itemCode       String
+  itemName       String
+  changeQuantity Float    /// موجبة للإضافة، سالبة للطرح
+  quantityAfter  Float    /// الرصيد بعد الحركة
+  referenceType  String   ///例如 'REPAIR_ORDER', 'TRANSFER', 'ADJUST'
+  referenceId    Int?
+  notes          String?
+  createdById    Int
+  createdBy      User     @relation(fields: [createdById], references: [id])
+  createdAt      DateTime @default(now())
+
+  @@schema("ops")
 }

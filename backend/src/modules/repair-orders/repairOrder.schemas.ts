@@ -18,6 +18,7 @@ const partSchema = z.object({
   code: optionalText,
   qty: optionalNum,
   notes: optionalText,
+  inventoryItemId: z.coerce.number().int().positive().nullable().optional(),
 });
 
 export const createRepairOrderSchema = z.object({

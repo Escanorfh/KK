@@ -14,6 +14,7 @@ import {
   updateRepairOrder,
   type ManagersProject,
 } from "../../utils/managers";
+import { deductItemFromInventory } from "../inventory/inventory.service";
 
 const equipmentInclude = {
   equipment: {
@@ -329,7 +330,13 @@ export async function create(
     estimatedCost?: number | null;
     actualCost?: number | null;
     notes?: string | null;
-    parts?: { name: string; code?: string | null; qty?: number | null; notes?: string | null }[];
+    parts?: {
+      name: string;
+      code?: string | null;
+      qty?: number | null;
+      notes?: string | null;
+      inventoryItemId?: number | null;
+    }[];
   },
   userId: number
 ) {
@@ -374,7 +381,15 @@ export async function create(
       notes: data.notes ?? null,
       createdById: userId,
       parts: data.parts?.length
-        ? { create: data.parts.map((p) => ({ name: p.name, code: p.code ?? null, qty: p.qty ?? null, notes: p.notes ?? null })) }
+        ? {
+            create: data.parts.map((p) => ({
+              name: p.name,
+              code: p.code ?? null,
+              qty: p.qty ?? null,
+              notes: p.notes ?? null,
+              ...(p.inventoryItemId ? { inventoryItemId: p.inventoryItemId } : {}),
+            })),
+          }
         : undefined,
       events: { create: { status: "PENDING", userId, note: "إنشاء الطلب وإرساله للمدير" } },
     },
@@ -390,6 +405,42 @@ export async function create(
     // ما نسيبش طلب من غير مراجعة: لو فشل إنشاء السجل نرجّع الطلب اللي اتعمل.
     await prisma.repairOrder.delete({ where: { id: record.id } }).catch(() => undefined);
     throw err;
+  }
+
+  // طرح الصنف من مخزون المشروع (EFMS) إذا تم تحديد صنف من المخزون
+  if (data.parts?.length) {
+    const projectId = record.projectId ?? equipment.projectId;
+    if (projectId) {
+      // البحث عن مركز EFMS للمشروع
+      const efmsCenter = await prisma.inventoryCenter.findFirst({
+        where: { centerCode: "EFMS", isActive: true },
+        select: { id: true },
+      });
+
+      if (efmsCenter) {
+        for (const part of data.parts) {
+          if (part.inventoryItemId && part.qty && part.qty > 0) {
+            const inventoryItem = await prisma.itemBalance.findUnique({
+              where: { id: part.inventoryItemId },
+              select: { itemCode: true, itemName: true, quantity: true, centerId: true },
+            });
+
+            if (inventoryItem && inventoryItem.centerId === efmsCenter.id) {
+              await deductItemFromInventory({
+                centerId: efmsCenter.id,
+                itemCode: inventoryItem.itemCode,
+                itemName: inventoryItem.itemName,
+                quantity: part.qty,
+                referenceType: "REPAIR_ORDER",
+                referenceId: record.id,
+                createdById: userId,
+                notes: `طرح من أمر إصلاح رقم ${record.requestNo}`,
+              });
+            }
+          }
+        }
+      }
+    }
   }
 
   return { record: decorate(record) };
