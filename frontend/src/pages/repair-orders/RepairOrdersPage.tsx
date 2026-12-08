@@ -184,7 +184,6 @@ export default function RepairOrdersPage() {
   const boxRef = useRef<HTMLDivElement>(null);
 
   // inventory autocomplete (اسم الصنف)
-  const [itemQ, setItemQ] = useState("");
   const [itemSuggestions, setItemSuggestions] = useState<Awaited<ReturnType<typeof getInventoryItems>>>([]);
   const [showItemSuggestions, setShowItemSuggestions] = useState(false);
   const [itemLookupLoading, setItemLookupLoading] = useState(false);
