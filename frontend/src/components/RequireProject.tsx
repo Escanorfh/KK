@@ -8,12 +8,21 @@ import { useAuth } from "@/context/AuthContext";
  * يسمح بالدخول إلى /dashboard دون مشروع نشط (وضع تخطي اختيار المشروع).
  */
 export default function RequireProject() {
-  const { activeProjectId } = useAuth();
+  const { activeProjectId, isProjectOptionsLoading } = useAuth();
   const location = useLocation();
 
   // السماح بالدخول إلى لوحة التحكم بدون مشروع نشط (تخطي اختيار المشروع)
   if (location.pathname === "/dashboard") {
     return <Outlet />;
+  }
+
+  // أثناء تحميل المشاريع المتاحة لا نوجّه لشاشة الاختيار بعد (قد يُختار المشروع تلقائيًا)
+  if (isProjectOptionsLoading) {
+    return (
+      <div className="flex items-center justify-center py-24 text-slate-500 text-sm font-semibold">
+        جارٍ تحميل المشاريع…
+      </div>
+    );
   }
 
   if (!activeProjectId) {

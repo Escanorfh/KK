@@ -114,6 +114,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId, availableProjects, isProjectOptionsLoading, token, user]);
 
+  // USER بمشروع واحد فقط: اختيار تلقائي — لا يدخل شاشة اختيار المشروع أصلًا
+  useEffect(() => {
+    if (!token || !user || isProjectOptionsLoading) return;
+    if (user.role !== "USER") return;
+    if (activeProjectId != null) return;
+    if (availableProjects.length !== 1) return;
+    void selectProject(availableProjects[0].id).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, user, isProjectOptionsLoading, availableProjects, activeProjectId]);
+
   const selectProject = async (projectId: number): Promise<void> => {
     const found = availableProjects.some((p) => p.id === projectId);
     if (!found) {
