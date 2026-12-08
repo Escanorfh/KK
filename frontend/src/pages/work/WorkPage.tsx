@@ -1042,6 +1042,7 @@ export default function WorkPage() {
                     <div className="relative">
                       <input
                         value={p.name}
+                        list="part-names"
                         onChange={(e) => {
                           updatePart(i, "name", e.target.value);
                           const typed = e.target.value.toLowerCase();
