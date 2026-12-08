@@ -231,7 +231,8 @@ export default function RepairOrdersPage() {
 
   // inventory autocomplete: جلب الأصناف عند الكتابة
   useEffect(() => {
-    if (!itemQ.trim()) {
+    console.log("[DEBUG] form.itemName changed:", form.itemName);
+    if (!form.itemName || !form.itemName.trim()) {
       setItemSuggestions([]);
       setShowItemSuggestions(false);
       return;
@@ -239,17 +240,20 @@ export default function RepairOrdersPage() {
     setItemLookupLoading(true);
     const t = setTimeout(async () => {
       try {
-        const res = await getInventoryItems(itemQ.trim());
+        console.log("[DEBUG] Fetching inventory items for:", form.itemName.trim());
+        const res = await getInventoryItems(form.itemName.trim());
+        console.log("[DEBUG] Inventory items result:", res);
         setItemSuggestions(res);
         setShowItemSuggestions(true);
-      } catch {
+      } catch (e) {
+        console.error("[DEBUG] Inventory fetch error:", e);
         setItemSuggestions([]);
       } finally {
         setItemLookupLoading(false);
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [itemQ]);
+  }, [form.itemName]);
 
   const selectItem = (item: (typeof itemSuggestions)[number]) => {
     setForm((f) => ({
@@ -259,7 +263,6 @@ export default function RepairOrdersPage() {
       partModel: item.itemName ?? null,
       unit: item.unit ?? "عدد",
     }));
-    setItemQ(item.itemName);
     setShowItemSuggestions(false);
     setFieldErrors((e) => ({ ...e, itemName: [] }));
   };
@@ -845,10 +848,9 @@ export default function RepairOrdersPage() {
                 </label>
                 <input
                   dir="rtl"
-                  value={itemQ}
+                  value={form.itemName}
                   onChange={(e) => {
                     const val = e.target.value;
-                    setItemQ(val);
                     setForm((f) => ({ ...f, itemName: val }));
                   }}
                   onFocus={() => itemSuggestions.length && setShowItemSuggestions(true)}
