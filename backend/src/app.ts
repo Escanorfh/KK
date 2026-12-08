@@ -21,6 +21,7 @@ import reviewRoutes from "./modules/review/review.routes";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import dataRoutes from "./modules/data/data.routes";
 import cronRoutes from "./modules/cron/cron.routes";
+import siteDispenseRoutes, { managersRoutes } from "./modules/site-dispense/siteDispense.routes";
 import prisma from "./config/prisma";
 import { Prisma } from "@prisma/client";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -217,6 +218,8 @@ app.use("/api/need-requests", needRequestRoutes);
 app.use("/api/transfers", transferRoutes);
 app.use("/api/review", reviewRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/site-dispense-requests", siteDispenseRoutes);
+app.use("/api/managers", managersRoutes);
 app.use("/api/data", dataRoutes);
 app.use("/api/cron", cronRoutes);
 

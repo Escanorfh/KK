@@ -113,7 +113,7 @@ function errorText(body: unknown, fallback: string): string {
 
 async function request<T>(
   path: string,
-  init: { method?: string; body?: unknown } = {}
+  init: { method?: string; body?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
   const { baseUrl, token } = config();
   let res: Response;
@@ -126,7 +126,7 @@ async function request<T>(
         Authorization: `Bearer ${token}`,
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
     });
   } catch (err) {
     const cause = (err as { cause?: { message?: string } }).cause?.message;
@@ -652,4 +652,21 @@ export async function resolveSendSector(
     );
   }
   return { id: hit.id, title: hit.name };
+}
+
+/**
+ * طلبات صرف المواقع (Site Dispense Requests) من نظام المديرين.
+ * الاستجابة تشمل كل نتائج الفلتر (المصدر لا يدعم الترقيم فعليًّا) مع بنود كل طلب،
+ * لذا مهلة أطول من الافتراضي — الفلتر بـ project_id يختصر الزمن كثيرًا.
+ */
+export async function listSiteDispenseRequests(query: string): Promise<unknown> {
+  return request<unknown>(`/site-dispense-requests${query}`, { timeoutMs: 55_000 });
+}
+
+export async function listSiteDispenseItems(query: string): Promise<unknown> {
+  return request<unknown>(`/site-dispense-requests/items${query}`, { timeoutMs: 55_000 });
+}
+
+export async function getSiteDispenseRequest(id: number): Promise<unknown> {
+  return request<unknown>(`/site-dispense-requests/${id}`, { timeoutMs: 55_000 });
 }
