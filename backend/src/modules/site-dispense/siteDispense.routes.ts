@@ -25,9 +25,18 @@ router.get("/", async (req, res, next) => {
 });
 
 // مسار البنود المسطّح — يجب أن يسبق /:id
+// بنود الرصيد الحالي صفر لا تُعرض في المخزون — تُحجب هنا قبل الإرسال للواجهة
 router.get("/items", async (req, res, next) => {
   try {
-    res.json(await managers.listSiteDispenseItems(queryString(req)));
+    const body = (await managers.listSiteDispenseItems(queryString(req))) as {
+      items?: { current_balance?: number | string | null }[];
+      total?: number;
+    } | null;
+    if (body && Array.isArray(body.items)) {
+      body.items = body.items.filter((it) => Number(it?.current_balance ?? 0) !== 0);
+      body.total = body.items.length;
+    }
+    res.json(body);
   } catch (err) {
     next(err);
   }
