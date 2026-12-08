@@ -48,6 +48,7 @@ import {
 } from "@/services/partSchedules";
 import { projectOptions, listSectors } from "@/services/projects";
 import { getProjectInventory, ProjectInventoryItem } from "@/services/projectInventoryService";
+import { getInventoryItems } from "@/services/inventory";
 import type { SectorRow } from "@/services/projects";
 import type { Maintenance, Project, TrackingMode } from "@/types";
 import { useProjectForm } from "@/hooks/useProjectForm";
@@ -209,6 +210,25 @@ export default function WorkPage() {
       setInventory([]);
     }
   }, [form.projectId]);
+
+  // جلب الأصناف من صفحة المخزون (الخادم) بدلاً من البيانات الثابتة
+  useEffect(() => {
+    getInventoryItems({ search: "" })
+      .then((data) => {
+        const serverItems = data.items || data || [];
+        setInventory((prev) => {
+          const serverNames = new Set(serverItems.map((it) => it.itemName));
+          const merged = [...prev];
+          serverItems.forEach((it) => {
+            if (!merged.some((p) => p.itemName === it.itemName)) {
+              merged.push(it);
+            }
+          });
+          return merged;
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const pid = projectFilter ? Number(projectFilter) : undefined;
