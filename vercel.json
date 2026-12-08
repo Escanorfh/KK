@@ -1,24 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
-<<<<<<< HEAD
-    "api": {
-      "root": "apps/api",
-      "framework": "express",
-      "buildCommand": "cd ../.. && find . -name '*.tsbuildinfo' -delete && rm -rf packages/shared/dist packages/contracts/dist packages/validation/dist packages/database/dist apps/api/dist && npm run build:api:vercel",
-      "entrypoint": "src/vercel-app.cjs"
-    },
-    "web": {
-      "root": "apps/web",
-      "framework": "nextjs",
-      "buildCommand": "cd ../.. && npm run build:web:vercel"
-=======
     "backend": {
       "root": "backend",
       "framework": "express",
       "installCommand": "npm ci",
       "functions": {
-        "src/app.ts": {
+        "src/server.ts": {
           "maxDuration": 60,
           "includeFiles": "backend/node_modules/.prisma/client/**"
         }
@@ -30,31 +18,16 @@
       "installCommand": "npm ci",
       "buildCommand": "npm run build",
       "outputDirectory": "dist"
->>>>>>> c589718997b03c5974ad4eb65775b16782f83e04
     }
   },
   "rewrites": [
     {
       "source": "/api/(.*)",
-<<<<<<< HEAD
-      "destination": { "service": "api" }
+      "destination": { "service": "backend" }
     },
     {
       "source": "/(.*)",
-      "destination": { "service": "web" }
-    }
-  ]
-}
-=======
-      "destination": {
-        "service": "backend"
-      }
-    },
-    {
-      "source": "/(.*)",
-      "destination": {
-        "service": "frontend"
-      }
+      "destination": { "service": "frontend" }
     }
   ],
   "headers": [
@@ -79,4 +52,3 @@
     }
   ]
 }
->>>>>>> c589718997b03c5974ad4eb65775b16782f83e04
