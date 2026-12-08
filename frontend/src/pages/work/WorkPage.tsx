@@ -49,6 +49,7 @@ import {
 import { projectOptions, listSectors } from "@/services/projects";
 import { getProjectInventory, ProjectInventoryItem } from "@/services/projectInventoryService";
 import { getInventoryItems } from "@/services/inventory";
+import type { InventoryItem } from "@/services/inventory";
 import type { SectorRow } from "@/services/projects";
 import type { Maintenance, Project, TrackingMode } from "@/types";
 import { useProjectForm } from "@/hooks/useProjectForm";
