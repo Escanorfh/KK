@@ -247,6 +247,7 @@ export default function WorkPage() {
           });
           return merged;
         });
+        setPartNameSuggestions(items.map(it => it.item_name));
       })
       .catch((err) => {
         console.error("DEBUG: Error fetching dispense items:", err);
