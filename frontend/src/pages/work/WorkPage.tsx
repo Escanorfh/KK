@@ -46,9 +46,8 @@ import {
   getPartAlerts,
   type EquipmentAlert,
 } from "@/services/partSchedules";
-import { projectOptions, listSectors } from "@/services/projects";
-import { getProjectInventory, ProjectInventoryItem } from "@/services/projectInventoryService";
-import { listDispenseItems } from "@/services/projectInventoryService";
+import { projectOptions, listSectors } from "./services/projects";
+import { listDispenseItems } from "./services/projectInventoryService";
 import type { SectorRow } from "@/services/projects";
 import type { Maintenance, Project, TrackingMode } from "@/types";
 import { useProjectForm } from "@/hooks/useProjectForm";
