@@ -220,7 +220,16 @@ export default function WorkPage() {
           const merged = [...prev];
           serverItems.forEach((it: InventoryItem) => {
             if (!merged.some((p) => p.itemName === it.itemName)) {
-              merged.push(it);
+              merged.push({
+                id: it.id,
+                itemCode: it.itemCode,
+                itemName: it.itemName,
+                unit: it.unit ?? null,
+                projectId: 0,
+                initialBalance: 0,
+                consumed: 0,
+                remaining: 0,
+              } as ProjectInventoryItem);
             }
           });
           return merged;
