@@ -318,14 +318,14 @@ async function importEquipmentPerProject(
   createdIds: number[]
 ): Promise<void> {
   for (const sheet of sheets) {
-    if (!/sheet2/i.test(sheet.name)) continue;
+    if (!/sheet2|day/i.test(sheet.name)) continue;
     const rows = sheet.rows;
     let cSerial = -1, cCode = -1, cName = -1, cProj = -1, cSec = -1;
     for (let r = 0; r < Math.min(rows.length, 6); r++) {
       rows[r]?.forEach((cell, c) => {
         const n = norm(cell);
         if (n === "م" || n === "رقم" || n === "مسلسل") cSerial = c;
-        if (n === "كود المعدة" || n === "الكود") cCode = c;
+        if (n === "كود المعدة" || n === "كود المعده" || n === "الكود") cCode = c;
         if (n === "اسم المعدة" || n === "المعدات") cName = c;
         if (n === "المشروع:" || n === "المشروع") cProj = c;
         if (n === "القطاع") cSec = c;
