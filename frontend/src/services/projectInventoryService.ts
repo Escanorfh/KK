@@ -227,6 +227,8 @@ export async function listDispenseItems(
     },
   });
 
+  console.log("DEBUG: Raw API /site-dispense-requests data:", data);
+
   const requests = data?.site_dispense_requests ?? [];
 
   // استخراج الأصناف من بنود الطلبات وتسطيحها في مصفوفة واحدة
