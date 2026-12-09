@@ -186,7 +186,6 @@ const ENTITY_CARDS: {
   columns: string;
   icon: typeof FolderKanban;
   /** بدل استيراد Excel: زر جلب المشاريع من نظام المدرين (/requisitions/projects) */
-  syncManagers?: boolean;
 }[] = [
   {
     entity: "projects",
@@ -194,7 +193,6 @@ const ENTITY_CARDS: {
     desc: "المشاريع بتتزامن تلقائيًا مع نظام المدرين (‎/requisitions/projects) أول ما السيرفر يشتغل وكل ساعة — الكود أولًا ثم الاسم، والجديد بيتعمل والقديم بيتحدّث. الزر تحت لتحديث فوري",
     columns: "الكود | الاسم | الوصف",
     icon: FolderKanban,
-    syncManagers: true,
   },
   {
     entity: "equipments",
@@ -407,29 +405,6 @@ export default function DataManagementPage() {
     } finally {
       setBusy(null);
       console.log("DEBUG: Export process finished");
-    }
-  };
-
-  const handleSyncProjects = async () => {
-    setBusy("sync-projects");
-    try {
-      const { data } = await api.post<{
-        fetched: number;
-        created: number;
-        updated: number;
-        unchanged: number;
-        sectors: { created: number; linked: number; unchanged: number; skipped: number; stale: number; error: string | null };
-      }>("/data/sync-projects");
-      toast.success(
-        `تم جلب ${data.fetched} مشروع من نظام المدرين — ${data.created} جديد، ${data.updated} تحديث، ${data.unchanged} بدون تغيير | قطاعات: ${data.sectors.created} جديد، ${data.sectors.linked} ربط${
-          data.sectors.error ? ` — تعذرت مزامنة القطاعات: ${data.sectors.error}` : ""
-        }`
-      );
-      loadStats();
-    } catch (err) {
-      toast.error(getApiError(err));
-    } finally {
-      setBusy(null);
     }
   };
 
@@ -712,21 +687,7 @@ export default function DataManagementPage() {
                   )}
                   تصدير
                 </button>
-                {card.syncManagers ? (
-                  <button
-                    onClick={handleSyncProjects}
-                    disabled={busy !== null}
-                    title="تحديث فوري للمشاريع وقطاعاتها من نظام المدرين (المزامنة التلقائية كل ساعة)"
-                    className="flex items-center gap-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white px-3 py-2 hover:bg-primary-700 transition-colors disabled:opacity-50"
-                  >
-                    {busy === "sync-projects" ? (
-                      <Loader2 size={14} className="animate-spin" />
-                    ) : (
-                      <RefreshCw size={14} />
-                    )}
-                    تحديث من المدرين
-                  </button>
-                ) : null}
+
               </div>
             </div>
             <div className="mt-3 pt-3 border-t border-slate-100">

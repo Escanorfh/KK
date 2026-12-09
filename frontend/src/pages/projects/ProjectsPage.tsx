@@ -14,7 +14,6 @@ import {
   ChevronRight,
   ChevronLeft,
   X,
-  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getApiError, getApiFieldErrors, isOfflineError } from "@/lib/api";
@@ -26,7 +25,6 @@ import {
   createProject,
   updateProject,
   deleteProject,
-  syncProjectsFromManagers,
   listSectors,
   createSector,
   updateSector,
@@ -73,7 +71,6 @@ export default function ProjectsPage() {
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [lastLogDate, setLastLogDate] = useState<string | null>(null);
 
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -178,23 +175,6 @@ export default function ProjectsPage() {
       load();
     } catch (err2) {
       toast.error(getApiError(err2));
-    }
-  };
-
-  const handleSync = async () => {
-    setSyncing(true);
-    try {
-      const r = await syncProjectsFromManagers();
-      toast.success(
-        `تم جلب ${r.fetched} مشروع من نظام المدرين — ${r.created} جديد، ${r.updated} تحديث، ${r.unchanged} بدون تغيير | قطاعات: ${r.sectors.created} جديد، ${r.sectors.linked} ربط${
-          r.sectors.error ? ` — تعذرت مزامنة القطاعات: ${r.sectors.error}` : ""
-        }`
-      );
-      load();
-    } catch (err2) {
-      toast.error(getApiError(err2));
-    } finally {
-      setSyncing(false);
     }
   };
 
@@ -423,17 +403,7 @@ export default function ProjectsPage() {
               className={cn(inputCls, "pr-9")}
             />
           </div>
-          {user?.role === "ROOT" && (
-            <button
-              onClick={handleSync}
-              disabled={syncing}
-              title="جلب مشاريع نظام المدرين (/requisitions/projects) ومزامنتها — الكود أولًا ثم الاسم"
-              className="flex items-center gap-1.5 text-xs font-semibold rounded-lg bg-primary-600 text-white px-3 py-2 hover:bg-primary-700 transition-colors disabled:opacity-60"
-            >
-              {syncing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-              {syncing ? "جاري المزامنة..." : "مزامنة من المدرين"}
-            </button>
-          )}
+
           <button
             onClick={() => {
               resetForm();
