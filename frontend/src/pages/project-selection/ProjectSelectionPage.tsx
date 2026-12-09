@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { Loader2, FolderKanban } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -8,20 +7,16 @@ import toast from "react-hot-toast";
 export default function ProjectSelectionPage() {
   const { token, activeProjectId, availableProjects, isProjectOptionsLoading, selectProject, pendingParentId, chooseParent } = useAuth();
   const navigate = useNavigate();
-  const [submittingId, setSubmittingId] = useState<number | null>(null);
 
   if (!token) return <Navigate to="/login" replace />;
   if (activeProjectId) return <Navigate to="/dashboard" replace />;
 
   const handleSelect = async (projectId: number) => {
-    setSubmittingId(projectId);
     try {
       await selectProject(projectId);
       navigate("/dashboard");
     } catch (err) {
       toast.error(getApiError(err));
-    } finally {
-      setSubmittingId(null);
     }
   };
 
