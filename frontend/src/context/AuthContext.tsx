@@ -25,6 +25,9 @@ interface AuthContextValue {
   activeProjectId: number | null;
   activeProjectName: string | null;
   availableProjects: Project[];
+  /** مشروع أب اختاره المستخدم وله مشاريع داخلية — يُستخدم لعرض شاشة الاختيار الثانية */
+  pendingParentId: number | null;
+  chooseParent: (parentId: number | null) => void;
   isProjectOptionsLoading: boolean;
   selectProject: (projectId: number) => Promise<void>;
   switchProject: (projectId: number) => Promise<void>;
@@ -70,6 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
+  const [pendingParentId, setPendingParentId] = useState<number | null>(null);
+  const chooseParent = (parentId: number | null) => setPendingParentId(parentId);
   const [isProjectOptionsLoading, setIsProjectOptionsLoading] = useState(false);
 
   // تحميل المشاريع المتاحة حسب الدور (backend هو المصدر النهائي للصلاحية)
@@ -129,6 +134,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!found) {
       throw new Error("PROJECT_NOT_AUTHORIZED");
     }
+    // اختيار مشروع أب له مشاريع داخلية → لا يُفعّل، بل يُفتح اختيار من المستوى الثاني
+    const hasChildren = availableProjects.some((p) => p.parentProjectId === projectId);
+    if (hasChildren) {
+      setPendingParentId(projectId);
+      return;
+    }
+    setPendingParentId(null);
     setActiveProjectModuleId(projectId);
     setActiveProjectIdState(projectId);
     const proj = availableProjects.find((p) => p.id === projectId) ?? null;
@@ -199,6 +211,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activeProjectId,
         activeProjectName,
         availableProjects,
+        pendingParentId,
+        chooseParent,
         isProjectOptionsLoading,
         selectProject,
         switchProject,

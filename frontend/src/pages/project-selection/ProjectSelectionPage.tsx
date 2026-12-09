@@ -10,7 +10,7 @@ import toast from "react-hot-toast";
  * تعرض المشاريع المتاحة للمستخدم (المصدر: backend عبر context) على هيئة Cards.
  */
 export default function ProjectSelectionPage() {
-  const { token, activeProjectId, availableProjects, isProjectOptionsLoading, selectProject } = useAuth();
+  const { token, activeProjectId, availableProjects, isProjectOptionsLoading, selectProject, pendingParentId, chooseParent } = useAuth();
   const navigate = useNavigate();
   const [submittingId, setSubmittingId] = useState<number | null>(null);
 
@@ -33,6 +33,11 @@ export default function ProjectSelectionPage() {
       setSubmittingId(null);
     }
   };
+
+  const children = pendingParentId
+    ? availableProjects.filter((p) => p.parentProjectId === pendingParentId)
+    : [];
+  const parent = availableProjects.find((p) => p.id === pendingParentId);
 
   const loading = isProjectOptionsLoading || availableProjects.length === 0;
 
@@ -59,26 +64,65 @@ export default function ProjectSelectionPage() {
           ) : availableProjects.length === 0 ? (
             <div className="py-16 text-center text-slate-500 text-sm font-semibold">لا توجد مشاريع متاحة لهذا المستخدم.</div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {availableProjects.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => void handleSelect(p.id)}
-                  disabled={submittingId != null}
-                  className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
-                      <FolderKanban size={20} />
+            <>
+              {!pendingParentId ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {availableProjects.map((p) => (
+                    <button
+                      key={p.id}
+                      onClick={() => void handleSelect(p.id)}
+                      disabled={submittingId != null}
+                      className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
+                          <FolderKanban size={20} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
+                          {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+          {children.length > 0 && parent ? (
+            <div className="mt-6 pt-6 border-t border-slate-200">
+              <button
+                onClick={() => chooseParent(0)}
+                className="text-xs font-bold text-primary-700 hover:underline mb-3"
+              >
+                ← العودة لقائمة المشاريع الرئيسية
+              </button>
+              <h3 className="text-base font-bold text-slate-800 mb-1">
+                مشاريع «{parent.name}» الداخلية
+              </h3>
+              <p className="text-xs text-slate-500 mb-4">اختر المشروع الداخلي للعمل عليه.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {children.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => void handleSelect(p.id)}
+                    disabled={submittingId != null}
+                    className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
+                        <FolderKanban size={20} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
+                        {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
-                      {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
-                    </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
             </div>
+          ) : null}
+            </>
           )}
 
           <div className="mt-8 pt-6 border-t border-slate-100">

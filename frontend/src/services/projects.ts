@@ -47,7 +47,7 @@ export type ProjectPayload = {
 };
 
 export async function projectOptions() {
-  const { data } = await api.get<Pick<Project, "id" | "code" | "name">[]>("/projects/options");
+  const { data } = await api.get<Pick<Project, "id" | "code" | "name" | "parentProjectId">[]>("/projects/options");
   return data;
 }
 

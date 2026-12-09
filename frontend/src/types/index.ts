@@ -26,6 +26,7 @@ export interface Project {
   /** عدّاد المعدات من شيت الـ day (آخر يوم مسجل) — لو مفيش سجل يومي يرجع للإسناد الحالي */
   activeEquipment?: number;
   _count?: { equipment: number; sectors: number };
+  parentProjectId?: number | null;
 }
 
 /**

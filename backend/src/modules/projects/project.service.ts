@@ -73,7 +73,7 @@ export async function list({ q, page, pageSize, scope }: ListParams) {
 export async function options(scope?: number[] | null) {
   return prisma.project.findMany({
     where: scope ? { id: { in: scope } } : {},
-    select: { id: true, code: true, name: true },
+    select: { id: true, code: true, name: true, parentProjectId: true },
     orderBy: { name: "asc" },
   });
 }

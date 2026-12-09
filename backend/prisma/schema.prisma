@@ -173,6 +173,11 @@ model Project {
   transfersTo    EquipmentTransfer[] @relation("TransferToProject")
   users          UserProject[]
 
+  // مشروع أساسي ← مشاريع داخلية (مثال: ابوقير ← طرق / كباري b / كباري C)
+  parentProjectId Int?     @map("parentProjectId")
+  parent          Project? @relation("ProjectChildren", fields: [parentProjectId], references: [id], onDelete: SetNull)
+  children        Project[] @relation("ProjectChildren")
+
   @@schema("core")
 }
 

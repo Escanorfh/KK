@@ -324,6 +324,46 @@ async function ensureProjectByName(name: string): Promise<number> {
   return id;
 }
 
+/**
+ * استيراد أسماء المشاريع من عمود «المشروع:» في شيت Excel.
+ * الفلتر الأوتوماتيكي يخفي صفوفًا، لكن sheet_to_json يقرأ كل الصفوف — نعتمد عليه.
+ * مجموعة الأسماء التي تشترك في بادئة واحدة (مثل: ابوقير طرق / ابوقير كباري b / ابوقير كباري C)
+ * تُفرَّع إلى مشروع أساسي + مشاريع داخلية مرتبطة عبر parentProjectId.
+ */
+const PROJECT_GROUP_PREFIXES = ["ابوقير", "أبو قير", "ابو قير"];
+
+function projectGroupName(name: string): string | null {
+  const compact = norm(name).replace(/\s+/g, "");
+  for (const prefix of PROJECT_GROUP_PREFIXES) {
+    if (compact.startsWith(norm(prefix).replace(/\s+/g, ""))) {
+      return prefix === "ابوقير" ? "ابوقير" : "أبو قير";
+    }
+  }
+  return null;
+}
+
+async function ensureProjectGroup(groupName: string): Promise<number> {
+  const groupId = await ensureProjectByName(groupName);
+  projectNameCache.set(norm(groupName), groupId);
+  return groupId;
+}
+
+/** يربط المشروع بأبيه إن كان اسمه ينتمي لمجموعة، ويعيد معرّف المشروع */
+async function ensureProjectWithParent(name: string): Promise<number> {
+  const id = await ensureProjectByName(name);
+  const group = projectGroupName(name);
+  if (group && norm(group) !== norm(name)) {
+    const parentId = await ensureProjectGroup(group);
+    if (parentId !== id) {
+      await prisma.project.update({
+        where: { id },
+        data: { parentProjectId: parentId },
+      });
+    }
+  }
+  return id;
+}
+
 async function ensureSector(projectId: number, name: string): Promise<number> {
   // القطاع التشغيلي بيتعمل/بيتعاد استخدامه مع ربط ProjectSector إجباري — نفس قاعدة M:N
   return ensureSectorLink(projectId, name);
@@ -881,7 +921,7 @@ export async function importEntity(
       if (!projName) return { projectId: null as number | null, sectorId: null as number | null };
       let projectId = projCache.get(projName);
       if (!projectId) {
-        projectId = await ensureProjectByName(projName);
+        projectId = await ensureProjectWithParent(projName);
         projCache.set(projName, projectId);
       }
       let sectorId: number | null = null;
