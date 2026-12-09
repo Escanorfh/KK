@@ -246,6 +246,52 @@ function pickSheet(entity: Entity, sheets: SheetData[], sheetName?: string): She
   return sheets[0];
 }
 
+/**
+ * يبحث في كل أوراق الملف (بما فيها day والصفوف المخفية بالفلتر) عن أسماء المشاريع，
+ * سواء في عمود بترويسة «المشروع» أو في خلايا الرأس (مثل الخلية C2 = «ابوقير طرق»).
+ * يُنشئ المشروع الأب والمشاريع الداخلية رغم أنها غير ظاهرة في تبويب day.
+ */
+async function discoverProjectsFromWorkbook(sheets: SheetData[]): Promise<number> {
+  const candidates = new Set<string>();
+  for (const sheet of sheets) {
+    const rows = sheet.rows;
+    // 1) أعمدة بترويسة «المشروع»
+    const nameCols: number[] = [];
+    for (let r = 0; r < Math.min(rows.length, 8); r++) {
+      rows[r]?.forEach((cell, c) => {
+        const n = norm(cell);
+        if (n === "المشروع" || n === "المشروع:" || n.includes("اسم المشروع")) {
+          if (!nameCols.includes(c)) nameCols.push(c);
+        }
+      });
+    }
+    for (const c of nameCols) {
+      for (let r = 0; r < rows.length; r++) {
+        const v = str(rows[r]?.[c]);
+        if (v && v.length <= 120) candidates.add(v.trim());
+      }
+    }
+    // 2) أي خلية تحتوي على بادئة مجموعة معروفة (مثل «ابوقير كباري b») — تشمل رأس day المخفي
+    for (let r = 0; r < rows.length; r++) {
+      for (const cell of rows[r] ?? []) {
+        const v = str(cell);
+        if (v && v.length <= 120 && PROJECT_GROUP_PREFIXES.some((p) => norm(v).startsWith(norm(p)))) {
+          candidates.add(v.trim());
+        }
+      }
+    }
+  }
+  let created = 0;
+  for (const name of candidates) {
+    // تجاهل قيم الترويسة/الوصف التي ليست أسماء مشاريع فعلية
+    if (["المشروع", "المشروع:", "اسم المشروع"].includes(norm(name))) continue;
+    const before = await prisma.project.findFirst({ where: { name } , select: { id: true } });
+    await ensureProjectWithParent(name);
+    if (!before) created++;
+  }
+  return created;
+}
+
 export interface ImportResult {
   created: number;
   updated: number;
@@ -762,6 +808,12 @@ export async function importEntity(
   const { headers, col, dataStart, hIdx } = locateLayout(allRows, entity);
   const result: ImportResult = { created: 0, updated: 0, skipped: 0, errors: [], warnings: [] };
   if (sheetNote) result.warnings.push(sheetNote);
+
+  // اكتشاف أسماء المشاريع من كل الأوراق ( بما فيها المخفية ) —pour le grouping aboqir
+  const discovered = await discoverProjectsFromWorkbook(sheets);
+  if (discovered > 0) {
+    result.warnings.push(`تم اكتشاف/إنشاء ${discovered} مشروعًا إضافيًا من或以上 أوراق الملف (بما فيها المشاريع الفرعية المخفية في تبويب day).`);
+  }
   const eqCache = new Map<string, number>();
   // معرّفات السجلات اللي الاستيراد ده أنشأها — تُحفظ في سجل الاستيراد لحذفها لاحقًا
   const createdIds: number[] = [];
