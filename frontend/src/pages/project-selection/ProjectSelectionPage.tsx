@@ -39,6 +39,9 @@ export default function ProjectSelectionPage() {
     : [];
   const parent = availableProjects.find((p) => p.id === pendingParentId);
 
+  const roots = availableProjects.filter((p) => !p.parentProjectId);
+  const getChildren = (parentId: number) => availableProjects.filter((p) => p.parentProjectId === parentId);
+
   const loading = isProjectOptionsLoading || availableProjects.length === 0;
 
   return (
@@ -53,8 +56,8 @@ export default function ProjectSelectionPage() {
         </div>
 
         <div className="bg-white rounded-2xl shadow-xl p-6">
-          <h2 className="text-lg font-bold text-slate-800 mb-1">اختر المشروع</h2>
-          <p className="text-xs text-slate-500 mb-5">المشروع النشط سيُحدَّد بعد اختيارك، وستعمل جميع واجهات النظام ضمن هذا المشروع.</p>
+          <h2 className="text-lg font-bold text-slate-800 mb-1">{pendingParentId ? `مشاريع «${parent?.name}»` : "اختر المشروع"}</h2>
+          <p className="text-xs text-slate-500 mb-5">{pendingParentId ? "اختر المشروع الفرعي للعمل عليه." : "المشروع النشط سيُحدَّد بعد اختيارك."}</p>
 
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-16 text-slate-500 text-sm font-semibold">
@@ -65,12 +68,23 @@ export default function ProjectSelectionPage() {
             <div className="py-16 text-center text-slate-500 text-sm font-semibold">لا توجد مشاريع متاحة لهذا المستخدم.</div>
           ) : (
             <>
-              {!pendingParentId ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {availableProjects.map((p) => (
+              {pendingParentId ? (
+                <button
+                  onClick={() => chooseParent(0)}
+                  className="text-xs font-bold text-primary-700 hover:underline mb-3"
+                >
+                  ← العودة لقائمة المشاريع الرئيسية
+                </button>
+              ) : null}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {(pendingParentId ? children : roots).map((p) => {
+                  const pChildren = getChildren(p.id);
+                  const isParent = pChildren.length > 0;
+                  return (
                     <button
                       key={p.id}
-                      onClick={() => void handleSelect(p.id)}
+                      onClick={() => (isParent ? chooseParent(p.id) : handleSelect(p.id))}
                       disabled={submittingId != null}
                       className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
                     >
@@ -81,47 +95,13 @@ export default function ProjectSelectionPage() {
                         <div className="min-w-0">
                           <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
                           {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
+                          {isParent ? <div className="text-[10px] text-primary-600 font-bold mt-1">يحتوي على {pChildren.length} مشاريع</div> : null}
                         </div>
                       </div>
                     </button>
-                  ))}
-                </div>
-              ) : null}
-
-          {children.length > 0 && parent ? (
-            <div className="mt-6 pt-6 border-t border-slate-200">
-              <button
-                onClick={() => chooseParent(0)}
-                className="text-xs font-bold text-primary-700 hover:underline mb-3"
-              >
-                ← العودة لقائمة المشاريع الرئيسية
-              </button>
-              <h3 className="text-base font-bold text-slate-800 mb-1">
-                مشاريع «{parent.name}» الداخلية
-              </h3>
-              <p className="text-xs text-slate-500 mb-4">اختر المشروع الداخلي للعمل عليه.</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {children.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() => void handleSelect(p.id)}
-                    disabled={submittingId != null}
-                    className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
-                        <FolderKanban size={20} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
-                        {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
-                      </div>
-                    </div>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
-            </div>
-          ) : null}
             </>
           )}
 
