@@ -246,50 +246,143 @@ function pickSheet(entity: Entity, sheets: SheetData[], sheetName?: string): She
   return sheets[0];
 }
 
+/** هل القيمة اسم مشروع مقبول؟ (أحرف عربية/لاتينية، لا أرقام تسلسلية ولا ترويسات) */
+function looksLikeProjectName(v: string): boolean {
+  if (!v || v.length > 120) return false;
+  if (/^\d+$/.test(v)) return false;                          // 19003094 → رقم تسلسلي
+  if (/^[\d.\s,]+$/.test(v)) return false;                    // أرقام/تواريخ
+  if (["المشروع", "المشروع:", "اسم المشروع", "التاريخ", "القطاع", "الصلاحية"].includes(norm(v))) return false;
+  return /[\u0600-\u06FFa-zA-Z]/.test(v);                     // فيه أحرف فعلية
+}
+
 /**
- * يبحث في كل أوراق الملف (بما فيها day والصفوف المخفية بالفلتر) عن أسماء المشاريع，
- * سواء في عمود بترويسة «المشروع» أو في خلايا الرأس (مثل الخلية C2 = «ابوقير طرق»).
- * يُنشئ المشروع الأب والمشاريع الداخلية رغم أنها غير ظاهرة في تبويب day.
+ * يكتشف أسماء المشاريع من ملف Excel:
+ *  - اسم الكارت (المشروع الأساسي) من الخلية day!C2 (أو أي خلية بجانب كلمة «المشروع:»).
+ *  - المشاريع الفرعية من عمود «المشروع:» في Sheet2 (البيانات الكاملة، بما فيها الصفوف المخفية).
+ * يتجاهل الأرقام التسلسلية (مثل 19003094) التي كانت تُحفظ خطأً كأسماء مشاريع.
  */
 async function discoverProjectsFromWorkbook(sheets: SheetData[]): Promise<number> {
   const candidates = new Set<string>();
-  for (const sheet of sheets) {
-    const rows = sheet.rows;
-    // 1) أعمدة بترويسة «المشروع»
-    const nameCols: number[] = [];
+  const card = sheets.find((s) => s.name === "day");
+
+  // 1) اسم الكارت: الخلية b/c من الصف الذي فيه كلمة «المشروع:» في تبويب day
+  if (card) {
+    const rows = card.rows;
     for (let r = 0; r < Math.min(rows.length, 8); r++) {
-      rows[r]?.forEach((cell, c) => {
-        const n = norm(cell);
-        if (n === "المشروع" || n === "المشروع:" || n.includes("اسم المشروع")) {
-          if (!nameCols.includes(c)) nameCols.push(c);
-        }
-      });
-    }
-    for (const c of nameCols) {
-      for (let r = 0; r < rows.length; r++) {
-        const v = str(rows[r]?.[c]);
-        if (v && v.length <= 120) candidates.add(v.trim());
-      }
-    }
-    // 2) أي خلية تحتوي على بادئة مجموعة معروفة (مثل «ابوقير كباري b») — تشمل رأس day المخفي
-    for (let r = 0; r < rows.length; r++) {
-      for (const cell of rows[r] ?? []) {
-        const v = str(cell);
-        if (v && v.length <= 120 && PROJECT_GROUP_PREFIXES.some((p) => norm(v).startsWith(norm(p)))) {
-          candidates.add(v.trim());
+      for (let c = 0; c < Math.min(rows[r]?.length ?? 0, 8); c++) {
+        if (norm(rows[r]?.[c]) === "المشروع:") {
+          for (const cc of [c + 1, c + 2]) {
+            const v = str(rows[r]?.[cc]).trim();
+            if (looksLikeProjectName(v)) candidates.add(v);
+          }
         }
       }
     }
   }
+
+  // 2) عمود «المشروع:» من Sheet2 (مصدر البيانات الكامل)
+  for (const sheet of sheets) {
+    if (!/sheet2|day/i.test(sheet.name)) continue;
+    const rows = sheet.rows;
+    let projCol = -1;
+    for (let r = 0; r < Math.min(rows.length, 6); r++) {
+      rows[r]?.forEach((cell, c) => {
+        if (norm(cell) === "المشروع:" || norm(cell) === "المشروع") projCol = c;
+      });
+      if (projCol >= 0) break;
+    }
+    if (projCol < 0) continue;
+    for (let r = Math.min(rows.length - 1, 4); r < rows.length; r++) {
+      const v = str(rows[r]?.[projCol]).trim();
+      if (looksLikeProjectName(v)) candidates.add(v);
+    }
+  }
+
   let created = 0;
   for (const name of candidates) {
-    // تجاهل قيم الترويسة/الوصف التي ليست أسماء مشاريع فعلية
-    if (["المشروع", "المشروع:", "اسم المشروع"].includes(norm(name))) continue;
-    const before = await prisma.project.findFirst({ where: { name } , select: { id: true } });
+    const before = await prisma.project.findFirst({ where: { name }, select: { id: true } });
     await ensureProjectWithParent(name);
     if (!before) created++;
   }
   return created;
+}
+
+/**
+ * يحاكي «اختيار مشروع من الفلتر ثم ضغط بحث»: يقرأ كل معدة من Sheet2
+ * ويحفظها مرتبطة بمشروعها (بالكود + الرقم التسلسلي)، وينتقل للمشروع التالي.
+ * يُستدعى أثناء استيراد dailylogs/equipments حتى تُحفظ المعدات حتى لو كانت صفوفها مخفية.
+ */
+async function importEquipmentPerProject(
+  sheets: SheetData[],
+  result: ImportResult,
+  createdIds: number[]
+): Promise<void> {
+  for (const sheet of sheets) {
+    if (!/sheet2/i.test(sheet.name)) continue;
+    const rows = sheet.rows;
+    let cSerial = -1, cCode = -1, cName = -1, cProj = -1, cSec = -1;
+    for (let r = 0; r < Math.min(rows.length, 6); r++) {
+      rows[r]?.forEach((cell, c) => {
+        const n = norm(cell);
+        if (n === "م" || n === "رقم" || n === "مسلسل") cSerial = c;
+        if (n === "كود المعدة" || n === "الكود") cCode = c;
+        if (n === "اسم المعدة" || n === "المعدات") cName = c;
+        if (n === "المشروع:" || n === "المشروع") cProj = c;
+        if (n === "القطاع") cSec = c;
+      });
+      if (cCode >= 0 && cProj >= 0) break;
+    }
+    if (cCode < 0 || cProj < 0) continue;
+
+    const seen = new Set<string>();
+    const groups = new Map<string, { code: string; name: string; serial: number | null; sector: string }[]>();
+    for (let r = 5; r < rows.length; r++) {
+      const row = rows[r] ?? [];
+      const code = str(row[cCode]).trim();
+      const proj = str(row[cProj]).trim();
+      if (!code || !proj || !looksLikeProjectName(proj)) continue;
+      const key = `${code}|${norm(proj)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!groups.has(proj)) groups.set(proj, []);
+      groups.get(proj)!.push({
+        code,
+        name: cName >= 0 ? str(row[cName]).trim() : code,
+        serial: cSerial >= 0 ? numOrNull(row[cSerial]) : null,
+        sector: cSec >= 0 ? str(row[cSec]).trim() : "",
+      });
+    }
+
+    for (const [projectName, eqs] of groups) {
+      const projectId = await ensureProjectWithParent(projectName);
+      for (const eq of eqs) {
+        let sectorId: number | null = null;
+        if (eq.sector) sectorId = await ensureSector(projectId, eq.sector);
+        const existing = await prisma.equipment.findUnique({ where: { code: eq.code }, select: { id: true, serialNumber: true } });
+        if (existing) {
+          if (eq.serial != null && existing.serialNumber == null) {
+            try {
+              await prisma.equipment.update({ where: { id: existing.id }, data: { serialNumber: eq.serial, projectId } });
+            } catch { /* تعارض序列号 */ }
+          }
+          continue;
+        }
+        try {
+          const made = await prisma.equipment.create({
+            data: {
+              code: eq.code,
+              name: eq.name || eq.code,
+              projectId,
+              sectorId,
+              ...(eq.serial != null ? { serialNumber: eq.serial } : {}),
+            },
+          });
+          createdIds.push(made.id);
+          result.created++;
+        } catch { /* duplicate code */ }
+      }
+    }
+  }
 }
 
 export interface ImportResult {
@@ -812,11 +905,14 @@ export async function importEntity(
   // اكتشاف أسماء المشاريع من كل الأوراق ( بما فيها المخفية ) —pour le grouping aboqir
   const discovered = await discoverProjectsFromWorkbook(sheets);
   if (discovered > 0) {
-    result.warnings.push(`تم اكتشاف/إنشاء ${discovered} مشروعًا إضافيًا من或以上 أوراق الملف (بما فيها المشاريع الفرعية المخفية في تبويب day).`);
+    result.warnings.push(`تم اكتشاف/إنشاء ${discovered} مشروعًا إضافيًا من أوراق الملف (بما فيها المشاريع الفرعية المخفية في تبويب day).`);
   }
   const eqCache = new Map<string, number>();
   // معرّفات السجلات اللي الاستيراد ده أنشأها — تُحفظ في سجل الاستيراد لحذفها لاحقًا
   const createdIds: number[] = [];
+  if (entity === "dailylogs" || entity === "equipments") {
+    await importEquipmentPerProject(sheets, result, createdIds);
+  }
   const MAX_ERRORS = 50;
 
   console.log(
