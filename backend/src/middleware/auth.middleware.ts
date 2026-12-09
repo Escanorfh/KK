@@ -54,6 +54,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   req.scope = userScope;
 
   // Phase B: المشروع النشط يُقرأ من الهيدر (X-Active-Project-Id) ويثبّت نطاق العمل.
+  // للأدوار ذات الصلاحية الكاملة (ROOT/ADMIN/GPS) لا يُحدّد النطاق بمشروع واحد — يبقون يرون كل البيانات.
   const rawActive = req.headers["x-active-project-id"];
   const activeProjectId = Array.isArray(rawActive) ? Number(rawActive[0]) : Number(rawActive ?? 0);
   if (Number.isFinite(activeProjectId) && activeProjectId > 0) {
@@ -62,7 +63,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       return res.status(403).json({ message: "Forbidden: المشروع المختار خارج نطاق الصلاحية" });
     }
     req.activeProjectId = activeProjectId;
-    req.scope = [activeProjectId];
+    if (userScope !== null) {
+      req.scope = [activeProjectId];
+    }
   }
 
   next();
