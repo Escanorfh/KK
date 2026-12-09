@@ -79,10 +79,34 @@ export async function listDispenseRequests(
 export async function listDispenseItems(
   projectId: number
 ): Promise<{ total: number; items: FlatDispenseItem[] }> {
-  const { data } = await api.get("/site-dispense-requests/items", {
-    params: { project_id: projectId },
+  // جلب الطلبات مع بنودها (include_items=1 هو الافتراضي)
+  const { data } = await api.get("/site-dispense-requests", {
+    params: {
+      project_id: projectId,
+      include_items: 1,
+    },
   });
-  return { total: data?.total ?? 0, items: data?.items ?? [] };
+
+  const requests = data?.site_dispense_requests ?? [];
+
+  // استخراج الأصناف من بنود الطلبات وتسطيحها في مصفوفة واحدة
+  const allItems: FlatDispenseItem[] = [];
+  requests.forEach((req: DispenseRequest) => {
+    const items = req.items ?? [];
+    items.forEach((item: DispenseRequestItem) => {
+      allItems.push({
+        ...item,
+        order_number: req.order_number ?? null,
+        request_date: req.request_date ?? null,
+        project_name: req.project_name ?? null,
+        sector: req.sector ?? null,
+        requesting_entity: req.requesting_entity ?? null,
+        status: req.status ?? null,
+      } as FlatDispenseItem);
+    });
+  });
+
+  return { total: allItems.length, items: allItems };
 }
 
 export async function getDispenseRequest(id: number): Promise<DispenseRequest> {
