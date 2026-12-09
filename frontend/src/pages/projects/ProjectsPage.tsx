@@ -390,7 +390,7 @@ export default function ProjectsPage() {
           <h1 className="text-lg font-bold text-slate-800">المشاريع والقطاعات</h1>
           <p className="text-xs text-slate-500 mt-0.5">
             إدارة المشاريع وقطاعاتها — عدّاد المعدات بيتحسب من شيت الـ day (آخر يوم مسجل) لأن المعدات بتتنقل بين
-            المشاريع — المشاريع بتتزامن تلقائيًا مع نظام المدرين وكل ساعة، وزر «مزامنة من المدرين» بيجيبها فورًا
+            المشاريع — المشاريع والقطاعات تُدار محليًا في EFMS، وتُستورد من ملف Excel (تبويب اليوم) فقط
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
