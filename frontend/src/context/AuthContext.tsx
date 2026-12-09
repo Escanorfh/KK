@@ -87,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsProjectOptionsLoading(true);
     (async () => {
       try {
-        if (user.role === "ROOT") {
+        if (user.role === "ROOT" || user.role === "GPS") {
           const opts = await projectOptions();
           if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })));
         } else {
