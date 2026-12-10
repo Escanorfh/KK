@@ -10,7 +10,7 @@ import toast from "react-hot-toast";
  * تعرض المشاريع المتاحة للمستخدم (المصدر: backend عبر context) على هيئة Cards.
  */
 export default function ProjectSelectionPage() {
-  const { token, activeProjectId, availableProjects, isProjectOptionsLoading, selectProject, pendingParentId, chooseParent } = useAuth();
+  const { user, token, activeProjectId, availableProjects, isProjectOptionsLoading, selectProject, pendingParentId, chooseParent } = useAuth();
   const navigate = useNavigate();
   const [submittingId, setSubmittingId] = useState<number | null>(null);
 
@@ -19,6 +19,12 @@ export default function ProjectSelectionPage() {
   }
 
   if (activeProjectId) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  // مستخدم USER بمشروع واحد محدد: لا يظهر له خيار إطلاقًا — يُكمل تلقائيًا
+  if (!isProjectOptionsLoading && user?.role === "USER" && availableProjects.length === 1) {
+    void selectProject(availableProjects[0].id).catch(() => undefined);
     return <Navigate to="/dashboard" replace />;
   }
 
