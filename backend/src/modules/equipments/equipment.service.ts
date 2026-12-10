@@ -351,7 +351,15 @@ export async function list({ q, projectId, page, pageSize, scope }: ListParams) 
       ],
     });
   }
-  if (projectId) and.push({ projectId });
+  if (projectId) {
+    // اختيار مشروع أب يعرض معداته + معدات كل مشاريعه الداخلية (كأن الفلتر شمل الجميع)
+    const children = await prisma.project.findMany({
+      where: { parentProjectId: projectId },
+      select: { id: true },
+    });
+    const ids = [projectId, ...children.map((c) => c.id)];
+    and.push({ projectId: { in: ids } });
+  }
   const own = scopeOr(scope);
   if (own) and.push({ OR: own });
   const where: Prisma.EquipmentWhereInput = and.length ? { AND: and } : {};
