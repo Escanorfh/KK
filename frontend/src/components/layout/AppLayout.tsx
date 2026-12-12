@@ -127,6 +127,41 @@ export default function AppLayout() {
           </button>
           <h1 className="text-lg font-extrabold text-primary-700">EFMS</h1>
         </div>
+        {/* Drawer for all screens */}
+        <div className={cn("fixed inset-0 z-50 bg-slate-900/50 transition-opacity", mobileMenuOpen ? "opacity-100" : "opacity-0 pointer-events-none")} onClick={() => setMobileMenuOpen(false)}>
+          <div className="absolute right-0 top-0 bottom-0 w-80 bg-white p-4 overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
+              <div className="text-lg font-bold">القائمة الرئيسية</div>
+              <button onClick={() => setMobileMenuOpen(false)}><X size={20} /></button>
+            </div>
+            <div className="space-y-1">
+              {sections.map((section) => (
+                <div key={section.title}>
+                  <div className="px-2 mb-1.5 mt-2 text-[11px] font-semibold text-slate-400 uppercase">{section.title}</div>
+                  <div className="space-y-0.5">
+                    {section.links
+                      .filter((l) => !l.roles || (user && l.roles.includes(user.role)))
+                      .map(({ to, label, icon: Icon }) => (
+                        <NavLink
+                          key={to}
+                          to={to}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 transition-colors"
+                        >
+                          <Icon size={18} />
+                          <span className="text-sm">{label}</span>
+                        </NavLink>
+                      ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button onClick={handleLogout} className="mt-4 flex w-full items-center gap-3 p-3 rounded-xl bg-red-50 text-red-600 font-semibold border border-red-100">
+              <LogOut size={18} />
+              تسجيل الخروج
+            </button>
+          </div>
+        </div>
         <div className="flex items-center gap-3">
           <div className="relative">
             <button
@@ -185,41 +220,6 @@ export default function AppLayout() {
           </NavLink>
         ))}
       </nav>
-
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 z-50 bg-slate-900/50" onClick={() => setMobileMenuOpen(false)}>
-          <div className="absolute right-0 top-0 bottom-0 w-80 bg-white p-4 overflow-y-auto">
-            <div className="text-lg font-bold mb-4 border-b border-slate-100 pb-2">القائمة الرئيسية</div>
-            <div className="space-y-1">
-              {sections.map((section) => (
-                <div key={section.title}>
-                  <div className="px-2 mb-1.5 mt-2 text-[11px] font-semibold text-slate-400 uppercase">{section.title}</div>
-                  <div className="space-y-0.5">
-                    {section.links
-                      .filter((l) => !l.roles || (user && l.roles.includes(user.role)))
-                      .map(({ to, label, icon: Icon }) => (
-                        <NavLink
-                          key={to}
-                          to={to}
-                          onClick={() => setMobileMenuOpen(false)}
-                          className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 transition-colors"
-                        >
-                          <Icon size={18} />
-                          <span className="text-sm">{label}</span>
-                        </NavLink>
-                      ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <button onClick={handleLogout} className="mt-4 flex w-full items-center gap-3 p-3 rounded-xl bg-red-50 text-red-600 font-semibold border border-red-100">
-              <LogOut size={18} />
-              تسجيل الخروج
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
