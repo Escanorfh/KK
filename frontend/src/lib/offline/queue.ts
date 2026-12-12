@@ -1,5 +1,5 @@
 import { api, getApiError, isOfflineError } from "@/lib/api";
-import { addOutbox, listOutbox, removeOutbox, updateOutbox, type OutboxItem } from "./db";
+import { addOutbox, listOutbox, removeOutbox, updateOutbox, type OutboxItem, clearOutbox as clearDbOutbox } from "./db";
 import type { User } from "@/types";
 
 export interface Queued {
@@ -181,6 +181,11 @@ export async function retryQueued(id: number): Promise<void> {
   await updateOutbox(id, { error: null });
   await publish();
   await flushOutbox();
+}
+
+export async function clearOutbox(): Promise<void> {
+  await clearDbOutbox();
+  await publish();
 }
 
 /** يعيد إرسال ما هو محفوظ محليًا بالترتيب، ويتوقف عند أول انقطاع، مع العزل الصارم للمستخدمين */
