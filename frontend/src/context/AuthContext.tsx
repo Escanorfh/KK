@@ -89,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         // جميع الأدوار (بما فيها GPS/ADMIN/USER) تجلب المشاريع من السيرفر مباشرة — لا اعتماد على localStorage
         const opts = await projectOptions();
-        if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })));
+        if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name, parentProjectId: (p as { parentProjectId?: number | null }).parentProjectId ?? null })));
       } catch (err) {
         // انقطاع النت أو خطأ السيرفر: لا نعرض بيانات محلية قديمة، بل نفرغ القائمة ونوقف التحميل
         if (!cancelled) {
@@ -118,13 +118,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId, availableProjects, isProjectOptionsLoading, token, user]);
 
-  // USER بمشروع واحد فقط: اختيار تلقائي — لا يدخل شاشة اختيار المشروع أصلًا
+  // USER بمشروع واحد بالضبط: يُختار تلقائيًا — لا يرى شاشة الاختيار إطلاقًا
   useEffect(() => {
     if (!token || !user || isProjectOptionsLoading) return;
     if (user.role !== "USER") return;
     if (activeProjectId != null) return;
-    if (availableProjects.length !== 1) return;
-    void selectProject(availableProjects[0].id).catch(() => undefined);
+    if (availableProjects.length === 1) {
+      void selectProject(availableProjects[0].id).catch(() => undefined);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, user, isProjectOptionsLoading, availableProjects, activeProjectId]);
 
