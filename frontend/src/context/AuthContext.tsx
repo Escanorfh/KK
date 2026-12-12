@@ -7,8 +7,9 @@ import {
   flushOutbox,
   beginSessionCoordinationLock,
   releaseSessionCoordinationLock,
+  clearOutbox,
 } from "@/lib/offline/queue";
-import { listOutbox } from "@/lib/offline/db";
+import { listOutbox, clearKv } from "@/lib/offline/db";
 import {
   handleSessionTransition,
   safeClearKvCoordinated,
