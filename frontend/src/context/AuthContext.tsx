@@ -87,16 +87,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsProjectOptionsLoading(true);
     (async () => {
       try {
-        if (user.role === "ROOT" || user.role === "GPS") {
-          const opts = await projectOptions();
-          if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })));
-        } else {
-          // ADMIN/MANAGER/USER: من ملفه الشخصي (UserProject) المرتبط بجلسة backend
-          const mapped = (user.projects ?? []).map((p) => ({ id: p.id, code: null, name: p.name }));
-          if (!cancelled) setAvailableProjects(mapped);
+        // جميع الأدوار (بما فيها GPS/ADMIN/USER) تجلب المشاريع من السيرفر مباشرة — لا اعتماد على localStorage
+        const opts = await projectOptions();
+        if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })));
+      } catch (err) {
+        // انقطاع النت أو خطأ السيرفر: لا نعرض بيانات محلية قديمة، بل نفرغ القائمة ونوقف التحميل
+        if (!cancelled) {
+          setAvailableProjects([]);
+          console.error("[AuthContext] فشل تحميل المشاريع من السيرفر:", err);
         }
-      } catch {
-        if (!cancelled) setAvailableProjects([]);
       } finally {
         if (!cancelled) setIsProjectOptionsLoading(false);
       }
@@ -195,6 +194,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setActiveProjectModuleId(null);
       setActiveProjectIdState(null);
       setActiveProjectName(null);
+
+      // مسح كاش IndexedDB و localStorage تماماً لمنع عرض بيانات محلية قديمة بعد الخروج
+      await clearKv();
+      await clearOutbox();
+      localStorage.removeItem("efms_active_project");
+
       return true;
     } catch (err) {
       console.error("Logout check failed safely:", err);
