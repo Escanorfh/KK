@@ -515,8 +515,13 @@ export default function ReviewPage() {
                       className={cn(
                         "outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-500",
                         editing ? "cursor-default" : "cursor-pointer hover:bg-stone-50",
-                        selected ? "bg-primary-50/70" : "",
-                        review.status !== "PENDING_REVIEW" && "text-stone-500",
+                        // قيد المراجعة: داكن وأبيض حتى يُعتمد (ثم يعود للألوان الطبيعية)
+                        review.status === "PENDING_REVIEW"
+                          ? "bg-slate-900 text-white hover:bg-slate-800"
+                          : "bg-white text-stone-700",
+                        selected && review.status === "PENDING_REVIEW" && "ring-2 ring-inset ring-amber-400",
+                        selected && review.status !== "PENDING_REVIEW" && "bg-primary-50/70",
+                        review.status === "REJECTED" && "text-rose-400",
                       )}
                     >
                       <td className="border-b border-stone-100 px-3 py-3 align-top">

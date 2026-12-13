@@ -280,6 +280,41 @@ async function assertSendableRecord(tx: Prisma.TransactionClient, review: { enti
 }
 
 /** منطق الاعتماد داخل transaction واحدة — بيستخدمه الاعتماد الفردي والجماعي. */
+/**
+ * تضمن أن المعدة موجودة قبل تثبيت سجل المراجعة.
+ * إن كان المعرّف يشير لمعدة غير مسجلة، ننشئها بالكود/الاسم من سياق المراجعة
+ * (نفس السلوك المتبع في استيراد Excel) ونربطها بالمشروع/القطاع المعتمدين.
+ */
+async function ensureReviewEquipment(
+  tx: Prisma.TransactionClient,
+  input: {
+    equipmentId: number | null;
+    equipmentCode: string | null;
+    equipmentName: string | null;
+    projectId: number | null;
+    sectorId: number | null;
+  }
+): Promise<{ id: number } | null> {
+  const byId = input.equipmentId != null
+    ? await tx.equipment.findUnique({ where: { id: input.equipmentId }, select: { id: true } })
+    : null;
+  if (byId) return byId;
+  const code = (input.equipmentCode ?? "").trim();
+  if (!code) return null;
+  const existing = await tx.equipment.findUnique({ where: { code }, select: { id: true } });
+  if (existing) return existing;
+  const name = (input.equipmentName ?? "").trim() || code;
+  return tx.equipment.create({
+    data: {
+      code,
+      name,
+      ...(input.projectId != null ? { projectId: input.projectId } : {}),
+      ...(input.sectorId != null ? { sectorId: input.sectorId } : {}),
+    },
+    select: { id: true },
+  });
+}
+
 async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: number, strict: boolean, workOrderOverride?: number, scope?: number[] | null) {
   const existing = await tx.reviewRequest.findUnique({ where: { id } });
   if (!existing) {
@@ -314,6 +349,21 @@ async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: num
   });
   if (claim.count === 0) fail("تم اعتماد السجل بالفعل", 409);
 
+  // المعدة غير المسجلة: ننشئها من سياق المراجعة على وشك الاعتماد، ونمرّر المعرّف الحقيقي
+  // للسجل النهائي — عشان البيانات ما تضيعش بعد موافقة المسؤول.
+  const rawData = ((existing.reviewedData ?? existing.submittedData) ?? {}) as Record<string, unknown>;
+  let finalData = data;
+  if (existing.entity === "dailylog" || existing.entity === "maintenance") {
+    const eq = await ensureReviewEquipment(tx, {
+      equipmentId: existing.equipmentId ?? (Number.isFinite(Number(rawData.equipmentId)) ? Number(rawData.equipmentId) : null),
+      equipmentCode: existing.equipmentCode ?? (typeof rawData.equipmentCode === "string" ? rawData.equipmentCode : null),
+      equipmentName: existing.equipmentName ?? (typeof rawData.equipmentName === "string" ? rawData.equipmentName : null),
+      projectId: existing.projectId,
+      sectorId: existing.sectorId,
+    });
+    if (eq != null) finalData = { ...data, equipmentId: eq.id };
+  }
+
   let record: { id: number };
   let updated = false;
   if (PRE_EXISTING_ENTITIES.includes(existing.entity as ReviewEntity)) {
@@ -329,12 +379,12 @@ async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: num
       );
     }
   } else if (existing.entity === "dailylog") {
-    const r = await dailylogService.createApproved(data as any, userId, context, tx);
+    const r = await dailylogService.createApproved(finalData as any, userId, context, tx);
     record = r.record as any;
     updated = r.updated;
   } else {
     const maintenanceData =
-      workOrderOverride != null ? { ...(data as any), workOrderNo: workOrderOverride } : data;
+      workOrderOverride != null ? { ...(finalData as any), workOrderNo: workOrderOverride } : finalData;
     const r = await maintenanceService.createApproved(maintenanceData as any, userId, context, tx);
     record = r.record as any;
     updated = r.updated;
