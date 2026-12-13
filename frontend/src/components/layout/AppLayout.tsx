@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+﻿import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import toast from "react-hot-toast";
 import {
@@ -7,14 +7,12 @@ import {
   Table2,
   Wrench,
   ClipboardList,
-  ClipboardCheck,
   AlertTriangle,
-  Droplets,
-  Fuel,
   FileCog,
   Truck,
   PackagePlus,
-  Package,
+  Droplets,
+  Fuel,
   HardHat,
   FolderKanban,
   Users,
@@ -23,6 +21,8 @@ import {
   SlidersHorizontal,
   PlusCircle,
   LogOut,
+  List,
+  X,
   Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -39,65 +39,66 @@ interface NavLink {
 
 const sections: { title: string; links: NavLink[] }[] = [
   {
-    title: "المتابعة",
+    title: "╪º┘ä┘à╪¬╪º╪¿╪╣╪⌐",
     links: [
-      { to: "/dashboard", label: "لوحة المتابعة", icon: LayoutDashboard, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/day", label: "السراكي اليومية (DAY)", icon: CalendarDays, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/data-day", label: "عرض السجلات (DATA DAY)", icon: Table2, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/work", label: "أعمال الصيانة (WORK)", icon: Wrench, roles: ["ROOT", "ADMIN", "MANAGER", "USER", "GPS"] },
-      { to: "/data-work", label: "عرض الصيانة (DATA WORK)", icon: ClipboardList, roles: ["ROOT", "ADMIN", "MANAGER", "USER", "GPS"] },
+      { to: "/dashboard", label: "┘ä┘ê╪¡╪⌐ ╪º┘ä┘à╪¬╪º╪¿╪╣╪⌐", icon: LayoutDashboard, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/day", label: "╪º┘ä╪│╪▒╪º┘â┘è ╪º┘ä┘è┘ê┘à┘è╪⌐ (DAY)", icon: CalendarDays, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/data-day", label: "╪╣╪▒╪╢ ╪º┘ä╪│╪¼┘ä╪º╪¬ (DATA DAY)", icon: Table2, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/work", label: "╪ú╪╣┘à╪º┘ä ╪º┘ä╪╡┘è╪º┘å╪⌐ (WORK)", icon: Wrench, roles: ["ROOT", "ADMIN", "MANAGER", "USER", "GPS"] },
+      { to: "/data-work", label: "╪╣╪▒╪╢ ╪º┘ä╪╡┘è╪º┘å╪⌐ (DATA WORK)", icon: ClipboardList, roles: ["ROOT", "ADMIN", "MANAGER", "USER", "GPS"] },
     ],
   },
   {
-    title: "المراقبة",
+    title: "╪º┘ä┘à╪▒╪º┘é╪¿╪⌐",
     links: [
-      { to: "/faults", label: "جدول الأعطال", icon: AlertTriangle, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/repair-orders", label: "أوامر الإصلاح", icon: FileCog, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/transfers", label: "نقل المعدات", icon: Truck, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/need-requests", label: "طلبات الاحتياج", icon: PackagePlus, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/oil-alerts", label: "تنبيهات الزيوت", icon: Droplets, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/oil-consumptions", label: "استهلكات الزيوت", icon: Fuel, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/faults", label: "╪¼╪»┘ê┘ä ╪º┘ä╪ú╪╣╪╖╪º┘ä", icon: AlertTriangle, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/repair-orders", label: "╪ú┘ê╪º┘à╪▒ ╪º┘ä╪Ñ╪╡┘ä╪º╪¡", icon: FileCog, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/transfers", label: "┘å┘é┘ä ╪º┘ä┘à╪╣╪»╪º╪¬", icon: Truck, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/need-requests", label: "╪╖┘ä╪¿╪º╪¬ ╪º┘ä╪º╪¡╪¬┘è╪º╪¼", icon: PackagePlus, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/oil-alerts", label: "╪¬┘å╪¿┘è┘ç╪º╪¬ ╪º┘ä╪▓┘è┘ê╪¬", icon: Droplets, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/oil-consumptions", label: "╪º╪│╪¬┘ç┘ä┘â╪º╪¬ ╪º┘ä╪▓┘è┘ê╪¬", icon: Fuel, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
     ],
   },
   {
-    title: "البيانات الأساسية",
+    title: "╪º┘ä╪¿┘è╪º┘å╪º╪¬ ╪º┘ä╪ú╪│╪º╪│┘è╪⌐",
     links: [
-      { to: "/equipment", label: "سجل المعدات", icon: HardHat, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
-      { to: "/projects", label: "المشاريع والقطاعات", icon: FolderKanban, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/equipment", label: "╪│╪¼┘ä ╪º┘ä┘à╪╣╪»╪º╪¬", icon: HardHat, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/projects", label: "╪º┘ä┘à╪┤╪º╪▒┘è╪╣ ┘ê╪º┘ä┘é╪╖╪º╪╣╪º╪¬", icon: FolderKanban, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
     ],
   },
   {
-    title: "الإدارة",
+    title: "╪º┘ä╪Ñ╪»╪º╪▒╪⌐",
     links: [
-      { to: "/equipment/new", label: "إضافة معدة جديدة", icon: PlusCircle, roles: ["ROOT"] },
-      { to: "/tracking-modes", label: "أوضاع التتبع والفئات", icon: SlidersHorizontal, roles: ["ROOT", "ADMIN"] },
-      { to: "/review", label: "مراجعة البيانات", icon: ClipboardCheck, roles: ["ROOT", "ADMIN"] },
-      { to: "/users", label: "المستخدمين", icon: Users, roles: ["ROOT", "ADMIN"] },
-      { to: "/data-management", label: "إدارة البيانات", icon: Database, roles: ["ROOT"] },
-      { to: "/api-docs", label: "توصيف APIs", icon: Code, roles: ["ROOT"] },
-      { to: "/inventory", label: "مخزون المشاريع", icon: Package, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
+      { to: "/equipment/new", label: "╪Ñ╪╢╪º┘ü╪⌐ ┘à╪╣╪»╪⌐ ╪¼╪»┘è╪»╪⌐", icon: PlusCircle, roles: ["ROOT"] },
+      { to: "/tracking-modes", label: "╪ú┘ê╪╢╪º╪╣ ╪º┘ä╪¬╪¬╪¿╪╣ ┘ê╪º┘ä┘ü╪ª╪º╪¬", icon: SlidersHorizontal, roles: ["ROOT", "ADMIN"] },
+      { to: "/review", label: "┘à╪▒╪º╪¼╪╣╪⌐ ╪º┘ä╪¿┘è╪º┘å╪º╪¬", icon: ClipboardList, roles: ["ROOT", "ADMIN"] },
+      { to: "/users", label: "╪º┘ä┘à╪│╪¬╪«╪»┘à┘è┘å", icon: Users, roles: ["ROOT", "ADMIN"] },
+      { to: "/data-management", label: "╪Ñ╪»╪º╪▒╪⌐ ╪º┘ä╪¿┘è╪º┘å╪º╪¬", icon: Database, roles: ["ROOT"] },
+      { to: "/api-docs", label: "╪¬┘ê╪╡┘è┘ü APIs", icon: Code, roles: ["ROOT"] },
+      { to: "/inventory", label: "┘à╪«╪▓┘ê┘å ╪º┘ä┘à╪┤╪º╪▒┘è╪╣", icon: PackagePlus, roles: ["ROOT", "ADMIN", "MANAGER", "USER"] },
     ],
   },
 ];
 
 const ROLE_LABELS: Record<Role, string> = {
-  ROOT: "جذر — صلاحيات كاملة",
-  ADMIN: "مدير",
-  MANAGER: "مدير متابعة",
-  USER: "مستخدم",
+  ROOT: "╪¼╪░╪▒ ΓÇö ╪╡┘ä╪º╪¡┘è╪º╪¬ ┘â╪º┘à┘ä╪⌐",
+  ADMIN: "┘à╪»┘è╪▒",
+  MANAGER: "┘à╪»┘è╪▒ ┘à╪¬╪º╪¿╪╣╪⌐",
+  USER: "┘à╪│╪¬╪«╪»┘à",
   GPS: "GPS",
 };
 
 function scopeLabel(user: { role: Role; projects?: { id: number; name: string }[] } | null) {
   if (!user) return "";
-  if (user.role === "ROOT" || user.role === "ADMIN") return "كل المشاريع";
+  if (user.role === "ROOT" || user.role === "ADMIN") return "┘â┘ä ╪º┘ä┘à╪┤╪º╪▒┘è╪╣";
   const names = user.projects?.map((p) => p.name) ?? [];
-  return names.length ? names.join("، ") : "بدون مشاريع";
+  return names.length ? names.join("╪î ") : "╪¿╪»┘ê┘å ┘à╪┤╪º╪▒┘è╪╣";
 }
 
 export default function AppLayout() {
   const { user, logout, activeProjectName, availableProjects, switchProject } = useAuth();
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const handleSwitch = async (pid: number) => {
@@ -114,7 +115,7 @@ export default function AppLayout() {
     const success = await logout();
     if (!success) {
       toast.error(
-        "يوجد عمليات محفوظة لم تُرسل بعد — أرسلها أو تجاهلها من «حالة الاتصال» قبل تسجيل الخروج",
+        "┘è┘ê╪¼╪» ╪╣┘à┘ä┘è╪º╪¬ ┘à╪¡┘ü┘ê╪╕╪⌐ ┘ä┘à ╪¬┘Å╪▒╪│┘ä ╪¿╪╣╪» ΓÇö ╪ú╪▒╪│┘ä┘ç╪º ╪ú┘ê ╪¬╪¼╪º┘ç┘ä┘ç╪º ┘à┘å ┬½╪¡╪º┘ä╪⌐ ╪º┘ä╪º╪¬╪╡╪º┘ä┬╗ ┘é╪¿┘ä ╪¬╪│╪¼┘è┘ä ╪º┘ä╪«╪▒┘ê╪¼",
         { duration: 5000 },
       );
       return;
@@ -122,148 +123,197 @@ export default function AppLayout() {
     navigate("/login", { replace: true });
   };
 
-  return (
-    <div className="flex min-h-screen bg-slate-100">
-      <aside className="w-64 bg-slate-900 text-slate-200 flex flex-col fixed inset-y-0 right-0 print:hidden">
-        <div className="px-5 py-4 border-b border-slate-800">
-          <h1 className="text-lg font-extrabold text-white tracking-wide">EFMS</h1>
-          <p className="text-[11px] text-slate-400 mt-0.5">متابعة المعدات والصيانة — قاصد خير</p>
-        </div>
+  const roleFilteredLinks = sections.flatMap((s) => s.links).filter((l) => !l.roles || (user && l.roles.includes(user.role)));
 
-        <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
-          {sections
-            .map((section) => ({
-              ...section,
-              links: section.links.filter(
-                (l) => !l.roles || (user && l.roles.includes(user.role))
-              ),
-            }))
-            .filter((section) => section.links.length > 0)
-            .map((section) => (
-              <div key={section.title}>
-                <div className="px-2 mb-1.5 text-[11px] font-semibold text-slate-500 uppercase">
-                  {section.title}
-                </div>
-                <div className="space-y-1">
-                  {section.links.map(({ to, label, icon: Icon }) => (
-                    <NavLink
-                      key={to}
-                      to={to}
-                      end
-                      className={({ isActive }) =>
-                        cn(
-                          "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors",
-                          isActive
-                            ? "bg-primary-700 text-white font-semibold"
-                            : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                        )
-                      }
-                    >
-                      <Icon size={16} className="shrink-0" />
-                      <span>{label}</span>
-                    </NavLink>
-                  ))}
-                </div>
-              </div>
-            ))}
-        </nav>
-
-        <div className="px-3 pb-2">
-          <a
-            href="https://github.com/Escanorfh/KK/releases/latest/download/EFMS-Setup-x64.exe"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] text-slate-300 hover:bg-slate-800 hover:text-white transition-colors"
-          >
-            <Download size={16} className="shrink-0" />
-            <span>تنزيل تطبيق الكمبيوتر</span>
-          </a>
-        </div>
-        <div className="border-t border-slate-800 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-white truncate">{user?.name}</div>
-              <div className="text-[11px] text-slate-400">
-                {user ? ROLE_LABELS[user.role] : ""}
-              </div>
-              <div className="text-[10px] text-slate-500 truncate" title={scopeLabel(user)}>
-                {scopeLabel(user)}
-              </div>
+  const renderSidebarLinks = () => (
+    <>
+      {sections
+        .map((section) => ({
+          ...section,
+          links: section.links.filter((l) => !l.roles || (user && l.roles.includes(user.role))),
+        }))
+        .filter((section) => section.links.length > 0)
+        .map((section) => (
+          <div key={section.title}>
+            <div className="px-2 mb-1.5 text-[11px] font-semibold text-slate-500 uppercase">{section.title}</div>
+            <div className="space-y-1">
+              {section.links.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end
+                  className={({ isActive }) =>
+                    cn(
+                      "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors",
+                      isActive ? "bg-primary-700 text-white font-semibold" : "text-slate-700 hover:bg-slate-100 hover:text-primary-700"
+                    )}
+                >
+                  <Icon size={16} className="shrink-0" />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
             </div>
-            <button
-              onClick={handleLogout}
-              title="تسجيل الخروج"
-              className="p-2 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
-            >
-              <LogOut size={16} />
-            </button>
           </div>
-        </div>
-      </aside>
+        ))}
+    </>
+  );
 
-      <div className="flex-1 mr-64 flex flex-col min-h-screen print:mr-0">
-        <header className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between gap-3 sticky top-0 z-40 print:hidden">
-          <div className="text-sm font-semibold text-slate-700">نظام متابعة المعدات والصيانة</div>
-          <div className="flex items-center gap-3">
-            <div className="relative">
-              <button
-                onClick={() => setSwitcherOpen((o) => !o)}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors"
-                title="تغيير المشروع"
-              >
-                <FolderKanban size={14} className="text-primary-700" />
-                <span className="truncate max-w-[220px]">المشروع الحالي: {activeProjectName ?? "—"}</span>
-              </button>
-              {switcherOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-lg shadow-lg z-50 max-h-72 overflow-y-auto">
-                  <div className="px-3 py-2 text-[11px] font-semibold text-slate-500 border-b border-slate-100">المشاريع المتاحة</div>
-                  {availableProjects.map((p) => (
-                    <button
-                      key={p.id}
-                      onClick={() => void handleSwitch(p.id)}
-                      className="w-full text-start px-3 py-2 text-[13px] text-slate-700 hover:bg-slate-50 border-b border-slate-100 last:border-0"
-                    >
-                      {p.name}
-                      {p.code ? <span className="text-slate-400 font-mono text-[11px]"> ({p.code})</span> : null}
-                    </button>
-                  ))}
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      {/* Top Navbar - Full width on all screens */}
+      <header className="sticky top-0 z-40 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between shadow-sm">
+        <div className="flex items-center gap-3">
+          {/* Icon List Button - Opens sidebar drawer on mobile */}
+          <button className="md:hidden p-2 rounded-lg hover:bg-slate-100 text-slate-600" onClick={() => setMobileMenuOpen(!mobileMenuOpen)}>
+            {mobileMenuOpen ? <X size={20} /> : <List size={20} />}
+          </button>
+          <h1 className="text-lg font-extrabold text-primary-700">EFMS</h1>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="relative">
+            <button
+              onClick={() => setSwitcherOpen((o) => !o)}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors"
+              title="╪¬╪║┘è┘è╪▒ ╪º┘ä┘à╪┤╪▒┘ê╪╣"
+            >
+              <FolderKanban size={14} className="text-primary-700" />
+              <span className="truncate max-w-[220px] hidden md:block">╪º┘ä┘à╪┤╪▒┘ê╪╣ ╪º┘ä╪¡╪º┘ä┘è: {activeProjectName ?? "ΓÇö"}</span>
+            </button>
+            {switcherOpen && (
+              <div className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-lg shadow-lg z-50 max-h-72 overflow-y-auto">
+                <div className="px-3 py-2 text-[11px] font-semibold text-slate-500 border-b border-slate-100">╪º┘ä┘à╪┤╪º╪▒┘è╪╣ ╪º┘ä┘à╪¬╪º╪¡╪⌐</div>
+                {availableProjects.map((p) => (
                   <button
-                    onClick={() => {
-                      setSwitcherOpen(false);
-                      navigate("/select");
-                    }}
-                    className="w-full text-start px-3 py-2 text-[13px] font-semibold text-primary-700 hover:bg-primary-50"
+                    key={p.id}
+                    onClick={() => void handleSwitch(p.id)}
+                    className="w-full text-start px-3 py-2 text-[13px] text-slate-700 hover:bg-slate-50 border-b border-slate-100 last:border-0"
                   >
-                    تغيير المشروع…
+                    {p.name}
+                    {p.code ? <span className="text-slate-400 font-mono text-[11px]"> ({p.code})</span> : null}
                   </button>
-                </div>
-              )}
-            </div>
+                ))}
+                <button
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    navigate("/select");
+                  }}
+                  className="w-full text-start px-3 py-2 text-[13px] font-semibold text-primary-700 hover:bg-primary-50"
+                >
+                  ╪¬╪║┘è┘è╪▒ ╪º┘ä┘à╪┤╪▒┘ê╪╣ΓÇª
+                </button>
+              </div>
+            )}
+          </div>
+          <ConnectionStatus />
+        </div>
+      </header>
+
+      {/* Body wrapper - Sidebar + Main side by side on desktop */}
+      <div className="flex-1 flex flex-col md:flex-row">
+        {/* Desktop Sidebar - Always visible on desktop, hidden on mobile */}
+        <aside className="hidden md:block w-64 bg-white border-r border-slate-200 shadow-sm z-20">
+          <div className="px-4 py-4 border-b border-slate-200">
+            <h1 className="text-lg font-extrabold text-primary-700 tracking-wide">EFMS</h1>
+            <p className="text-[11px] text-slate-400 mt-0.5">┘à╪¬╪º╪¿╪╣╪⌐ ╪º┘ä┘à╪╣╪»╪º╪¬ ┘ê╪º┘ä╪╡┘è╪º┘å╪⌐ ΓÇö ┘é╪º╪╡╪» ╪«┘è╪▒</p>
+          </div>
+
+          <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
+            {renderSidebarLinks()}
+          </nav>
+
+          <div className="px-3 pb-2">
             <a
               href="https://github.com/Escanorfh/KK/releases/latest/download/EFMS-Setup-x64.exe"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 hover:bg-primary-700 text-white text-xs font-semibold px-3 py-1.5 transition-colors"
-              title="تنزيل تطبيق الكمبيوتر"
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] text-slate-600 hover:bg-slate-100 hover:text-primary-700 transition-colors"
             >
-              <Download size={14} />
-              تنزيل تطبيق الكمبيوتر
+              <Download size={16} className="shrink-0" />
+              <span>╪¬┘å╪▓┘è┘ä ╪¬╪╖╪¿┘è┘é ╪º┘ä┘â┘à╪¿┘è┘ê╪¬╪▒</span>
             </a>
-            <div className="text-xs text-slate-500">
-              {new Date().toLocaleDateString("ar-EG", {
-                weekday: "long",
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-              })}
-            </div>
-            <ConnectionStatus />
           </div>
-        </header>
-        <main className="flex-1 p-6 print:p-0">
+          <div className="border-t border-slate-200 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-800 truncate">{user?.name}</div>
+                <div className="text-[11px] text-slate-400">{user ? ROLE_LABELS[user.role] : ""}</div>
+                <div className="text-[10px] text-slate-500 truncate" title={scopeLabel(user)}>
+                  {scopeLabel(user)}
+                </div>
+              </div>
+              <button
+                onClick={handleLogout}
+                title="╪¬╪│╪¼┘è┘ä ╪º┘ä╪«╪▒┘ê╪¼"
+                className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-red-600 transition-colors"
+              >
+                <LogOut size={16} />
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex-1 p-4 md:p-6 pb-20">
           <Outlet />
         </main>
       </div>
+
+      {/* Mobile Drawer Overlay - Shows only on mobile when menu is open */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)}>
+          <aside className="absolute right-0 top-0 bottom-0 w-80 bg-white p-4 overflow-y-auto shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
+              <div className="text-lg font-bold">╪º┘ä┘é╪º╪ª┘à╪⌐ ╪º┘ä╪▒╪ª┘è╪│┘è╪⌐</div>
+              <button onClick={() => setMobileMenuOpen(false)}><X size={20} /></button>
+            </div>
+            <div className="space-y-1">
+              {sections
+                .map((section) => ({
+                  ...section,
+                  links: section.links.filter((l) => !l.roles || (user && l.roles.includes(user.role))),
+                }))
+                .filter((section) => section.links.length > 0)
+                .map((section) => (
+                  <div key={section.title}>
+                    <div className="px-2 mb-1.5 mt-2 text-[11px] font-semibold text-slate-400 uppercase">{section.title}</div>
+                    <div className="space-y-0.5">
+                      {section.links.map(({ to, label, icon: Icon }) => (
+                        <NavLink
+                          key={to}
+                          to={to}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 transition-colors"
+                        >
+                          <Icon size={18} />
+                          <span className="text-sm">{label}</span>
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </div>
+            <button onClick={handleLogout} className="mt-4 flex w-full items-center gap-3 p-3 rounded-xl bg-red-50 text-red-600 font-semibold border border-red-100">
+              <LogOut size={18} />
+              ╪¬╪│╪¼┘è┘ä ╪º┘ä╪«╪▒┘ê╪¼
+            </button>
+          </aside>
+        </div>
+      )}
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around p-2 z-40">
+        {roleFilteredLinks.slice(0, 5).map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            className={({ isActive }) =>
+              cn("flex flex-col items-center gap-1 p-2 text-[10px] font-semibold", isActive ? "text-primary-700" : "text-slate-400")}
+          >
+            <Icon size={20} />
+            <span className="truncate w-16 text-center">{label}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }
