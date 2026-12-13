@@ -125,6 +125,39 @@ export default function AppLayout() {
 
   const roleFilteredLinks = sections.flatMap((s) => s.links).filter((l) => !l.roles || (user && l.roles.includes(user.role)));
 
+  const renderSidebarLinks = () => (
+    <>
+      {sections
+        .map((section) => ({
+          ...section,
+          links: section.links.filter((l) => !l.roles || (user && l.roles.includes(user.role))),
+        }))
+        .filter((section) => section.links.length > 0)
+        .map((section) => (
+          <div key={section.title}>
+            <div className="px-2 mb-1.5 text-[11px] font-semibold text-slate-500 uppercase">{section.title}</div>
+            <div className="space-y-1">
+              {section.links.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end
+                  className={({ isActive }) =>
+                    cn(
+                      "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors",
+                      isActive ? "bg-primary-700 text-white font-semibold" : "text-slate-700 hover:bg-slate-100 hover:text-primary-700"
+                    )}
+                >
+                  <Icon size={16} className="shrink-0" />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        ))}
+    </>
+  );
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Navbar - Full width on all screens */}
@@ -177,42 +210,15 @@ export default function AppLayout() {
 
       {/* Body wrapper - Sidebar + Main side by side on desktop */}
       <div className="flex-1 flex flex-col md:flex-row">
-        {/* Sidebar - Visible on Desktop, Drawer on Mobile */}
-        <aside className={`w-80 bg-white border-l border-slate-200 shadow-xl z-50 transition-transform duration-300 transform ${mobileMenuOpen ? "translate-x-0" : "translate-x-full"} md:translate-x-0 md:relative md:shadow-none md:border-0 md:static md:w-64 md:translate-x-0`}>
-          <div className="px-5 py-4 border-b border-slate-200">
+        {/* Desktop Sidebar - Always visible on desktop, hidden on mobile */}
+        <aside className="hidden md:block w-64 bg-white border-r border-slate-200 shadow-sm z-20">
+          <div className="px-4 py-4 border-b border-slate-200">
             <h1 className="text-lg font-extrabold text-primary-700 tracking-wide">EFMS</h1>
             <p className="text-[11px] text-slate-400 mt-0.5">متابعة المعدات والصيانة — قاصد خير</p>
           </div>
 
           <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
-            {sections
-              .map((section) => ({
-                ...section,
-                links: section.links.filter((l) => !l.roles || (user && l.roles.includes(user.role))),
-              }))
-              .filter((section) => section.links.length > 0)
-              .map((section) => (
-                <div key={section.title}>
-                  <div className="px-2 mb-1.5 text-[11px] font-semibold text-slate-500 uppercase">{section.title}</div>
-                  <div className="space-y-1">
-                    {section.links.map(({ to, label, icon: Icon }) => (
-                      <NavLink
-                        key={to}
-                        to={to}
-                        end
-                        className={({ isActive }) =>
-                          cn(
-                            "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors",
-                            isActive ? "bg-primary-700 text-white font-semibold" : "text-slate-700 hover:bg-slate-100 hover:text-primary-700"
-                          )}
-                      >
-                        <Icon size={16} className="shrink-0" />
-                        <span>{label}</span>
-                      </NavLink>
-                    ))}
-                  </div>
-                </div>
-              ))}
+            {renderSidebarLinks()}
           </nav>
 
           <div className="px-3 pb-2">
@@ -247,10 +253,52 @@ export default function AppLayout() {
         </aside>
 
         {/* Main Content */}
-        <main className={`flex-1 p-4 md:p-6 pb-20 ${mobileMenuOpen ? "md:mr-64" : ""}`}>
+        <main className="flex-1 p-4 md:p-6 pb-20">
           <Outlet />
         </main>
       </div>
+
+      {/* Mobile Drawer Overlay - Shows only on mobile when menu is open */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)}>
+          <aside className="absolute right-0 top-0 bottom-0 w-80 bg-white p-4 overflow-y-auto shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
+              <div className="text-lg font-bold">القائمة الرئيسية</div>
+              <button onClick={() => setMobileMenuOpen(false)}><X size={20} /></button>
+            </div>
+            <div className="space-y-1">
+              {sections
+                .map((section) => ({
+                  ...section,
+                  links: section.links.filter((l) => !l.roles || (user && l.roles.includes(user.role))),
+                }))
+                .filter((section) => section.links.length > 0)
+                .map((section) => (
+                  <div key={section.title}>
+                    <div className="px-2 mb-1.5 mt-2 text-[11px] font-semibold text-slate-400 uppercase">{section.title}</div>
+                    <div className="space-y-0.5">
+                      {section.links.map(({ to, label, icon: Icon }) => (
+                        <NavLink
+                          key={to}
+                          to={to}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="flex items-center gap-3 p-3 rounded-lg hover:bg-slate-50 transition-colors"
+                        >
+                          <Icon size={18} />
+                          <span className="text-sm">{label}</span>
+                        </NavLink>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+            </div>
+            <button onClick={handleLogout} className="mt-4 flex w-full items-center gap-3 p-3 rounded-xl bg-red-50 text-red-600 font-semibold border border-red-100">
+              <LogOut size={18} />
+              تسجيل الخروج
+            </button>
+          </aside>
+        </div>
+      )}
 
       {/* Mobile Bottom Navigation */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 flex justify-around p-2 z-40">
@@ -266,11 +314,6 @@ export default function AppLayout() {
           </NavLink>
         ))}
       </nav>
-
-      {/* Mobile Overlay - closes drawer on mobile when clicking outside */}
-      {mobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 z-40 bg-black/30 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)} />
-      )}
     </div>
   );
 }
