@@ -12,8 +12,8 @@
 
 | Order | Task doc | Finding(s) | Status | Commit(s) | Gate |
 |---|---|---|---|---|---|
-| 00 | `01_BASELINE_AND_SAFETY.md` | Baseline & safety | **IN PROGRESS** (this commit set) | — (docs) | Baseline clean & understood |
-| 01 | `02_EFMS_001_ROUTING.md` | EFMS-001 SPA routing | NOT STARTED | — | Preview verification |
+| 00 | `01_BASELINE_AND_SAFETY.md` | Baseline & safety | **FIXED — VERIFIED** (baseline evidence) | `b511bac` | Baseline clean & understood |
+| 01 | `02_EFMS_001_ROUTING.md` | EFMS-001 SPA routing | **FIXED — NOT YET VERIFIED** (Preview SSO blocks HTTP matrix; config/local verified) | `345e004`, `4dbd327` | Preview tests (blocked by SSO) |
 | 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | NOT STARTED | — | **Human approval for Production promotion** |
 | 03 | `04_EFMS_003_MMS_CONNECTIVITY.md` | EFMS-003 MMS tunnel | NOT STARTED (expected BLOCKED-EXTERNAL) | — | External infra owner |
 | 04 | `05_EFMS_006_007_DAILYLOG_INTEGRITY.md` | EFMS-006 + EFMS-007 (Option A approved) | NOT STARTED | — | Automated + staging tests |
