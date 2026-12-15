@@ -17,7 +17,7 @@
 | 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | **FIXED — VERIFIED** (v5 in production; matrix green) | `46392a5`, v5 commits | Closed |
 | 03 | `04_EFMS_003_MMS_CONNECTIVITY.md` | EFMS-003 MMS tunnel 530 | **BLOCKED — EXTERNAL INFRASTRUCTURE** (EFMS side verified correct; handoff written) | — | MMS infra owner |
 | 04 | `05_EFMS_006_007_DAILYLOG_INTEGRITY.md` | EFMS-006 + EFMS-007 (Option A approved) | **FIXED — NOT YET VERIFIED** (289/289 unit+source-guard; DB staging matrix pending) | `9a520e8` | Staging DB + owner promotion |
-| 05 | `06_EFMS_008_009_AUTHORIZATION.md` | EFMS-008 (Option A) + EFMS-009 (Option A) | NOT STARTED | — | Authorization tests |
+| 05 | `06_EFMS_008_009_AUTHORIZATION.md` | EFMS-008 (Option A) + EFMS-009 (Option A) | **FIXED — NOT YET VERIFIED** (298/298 unit+guards; live two-user matrix pending staging) | `3a20256` | Staging accounts + owner promotion |
 | 06 | `07_EFMS_002_DEPENDENCY_REMEDIATION.md` | EFMS-002 waves A–F | NOT STARTED | — | Each wave reviewed independently |
 | 07 | `08_EFMS_005_CODE_HYGIENE.md` | EFMS-005 Semgrep hygiene | NOT STARTED | — | Semgrep/build verification |
 | 08 | `09_FINAL_REGRESSION_AND_REAUDIT.md` | Final re-audit | NOT STARTED | — | Final report |
