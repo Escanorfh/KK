@@ -98,9 +98,18 @@ function isCacheableGet(config: InternalAxiosRequestConfig) {
 }
 
 api.interceptors.request.use((config) => {
-  // في Electron، تجاهل أي عنوان مخزن في localStorage واستخدم localhost:5000 دائمًا
-  if ((window as any).electronAPI || window.process?.versions?.electron) {
-    config.baseURL = "http://localhost:5000/api";
+  // Electron: السيرفر البعيد افتراضياً إلا إن فُعِّل وضع SQLite المحلي صراحة (EFMS_DESKTOP_SQLITE=1 → preload يضبط localhost)
+  const isElectron = !!(window as any).electronAPI || !!window.process?.versions?.electron;
+  if (isElectron) {
+    const stored = (localStorage.getItem("efms_server_url") || "").trim().replace(/\/+$/, "");
+    const isLocalStored = /^https?:\/\/localhost(:\d+)?$/i.test(stored);
+    // preload يضبط localhost:5000 فقط عند تفعيل الوضع المحلي؛ في الوضع الافتراضي نمسحه ونوجّه للسيرفر المنشور
+    if (!stored || isLocalStored) {
+      try { localStorage.removeItem("efms_server_url"); } catch {}
+      config.baseURL = isLocalStored && (window as any).__EFMS_LOCAL_SQLITE__ ? "http://localhost:5000/api" : "https://efms-kk.vercel.app/api";
+    } else {
+      config.baseURL = `${stored}/api`;
+    }
   } else {
     config.baseURL = apiBase() || "/api";
   }
