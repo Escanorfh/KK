@@ -390,11 +390,7 @@ export default function DayPage() {
         loadRecords();
         return;
       }
-      toast.success(
-        (res as { updated?: boolean }).updated
-          ? "تم تحديث السجل الموجود بنفس التاريخ والمعدة"
-          : "تم حفظ السجل في قاعدة البيانات"
-      );
+      toast.success(form.id ? "تم تحديث السجل بنجاح" : "تم حفظ السجل الجديد في قاعدة البيانات");
       resetForm();
       loadRecords();
     } catch (err) {
