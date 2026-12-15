@@ -1,7 +1,14 @@
-// Desktop: point the frontend at the LOCAL EFMS backend (localhost:5000).
-// The Electron app runs from http://127.0.0.1:43124, but the backend runs on port 5000.
+// Desktop افتراضياً: السيرفر المنشور على Vercel (لا حاجة لباك إند محلي).
+// الوضع المحلي SQLite يُفعَّل فقط بـ EFMS_DESKTOP_SQLITE=1 عند تشغيل Electron
+// (main.cjs يمرّرها للـ preload عبر متغير بيئة العملية) — عندها فقط نوجه لـ localhost:5000.
 try {
-  localStorage.setItem("efms_server_url", "http://localhost:5000");
+  const localSqlite = process.env.EFMS_DESKTOP_SQLITE === "1";
+  if (localSqlite) {
+    window.__EFMS_LOCAL_SQLITE__ = true;
+    localStorage.setItem("efms_server_url", "http://localhost:5000");
+  } else {
+    try { localStorage.removeItem("efms_server_url"); } catch (e) {}
+  }
 } catch (e) {}
 
 const { contextBridge, ipcRenderer } = require("electron");
