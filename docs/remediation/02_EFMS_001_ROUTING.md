@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Severity** | CRITICAL |
-| **Status** | FIXED — VERIFIED on Preview (`dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` @ `7bcf1b4`); production promotion of v5 pending owner click |
+| **Status** | FIXED — VERIFIED (**production** 23/23 after owner promotion of v5; see below) |
 | **Commits** | `345e004` `4dbd327` `ba97a8f` (services-mode attempts, all failed live) · `9782e68` transforms · `9ce245a` string rewrites · `1c5b8a7` path `/` · `4675202`+`7bcf1b4` **v5 standard deployment (`api/index.ts`) — VERIFIED** |
 | **Branch** | `fix/efms-controlled-remediation` |
 | **Production promoted?** | **No** (gate: Task 02 / owner approval) |
@@ -77,6 +77,11 @@ v5 Preview evidence (share-link session, read-only GETs):
 - Authed login on Preview → **500 `DATABASE_URL مفقود`** — expected & correct: all project env vars are `target:["production"]` only (verified via env listing by key/target; values never printed). Production already has `DATABASE_URL`+`JWT_SECRET` etc., so promotion carries a working API. **Do not "fix" this by adding env vars to Preview** (would point Preview at the production DB).
 
 **Remaining step:** owner promotes `7bcf1b4` → agent re-runs the 23-route + authed smoke on production → status becomes FIXED — VERIFIED (production).
+
+**Production verification (2026-12-15, after owner promotion of v5):**
+- SPA routes **23/23** 200 `text/html` on `https://efms-kk.vercel.app`
+- login 200 · `/api/health` 200 · `/api/health/db` 200 (`db:ok, schema ok`) · `/api/sync/status` 200 · `/api/projects/options` 200 · `/api/inventory?projectId=8` 502 `MMS_UNAVAILABLE` (EFMS-003 external tunnel) · unknown API 404 json · JS asset 200
+- **EFMS-001: FIXED — VERIFIED (production).**
 
 ## 9. Approval history
 - Task 00 baseline: verified (281/281 backend, build green).

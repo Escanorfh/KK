@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | **Severity** | MEDIUM |
-| **Status** | Owner promoted through `1c5b8a7` (v4, still 404); **v5 `7bcf1b4` verified 23/23 on Preview — one more owner promotion required** |
-| **Production deployment** | `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73` @ `1c5b8a7` (READY, target=production, rollback candidate) |
+| **Status** | **FIXED — VERIFIED** (production aligned to v5; SPA 23/23 + authed API smoke green) |
+| **Production deployment** | v5 @ `7bcf1b4` lineage (owner-promoted; previous rollback candidate `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73` @ `1c5b8a7`) |
 | **Previous production** | `dpl_6uLVKWCyjqDzodn4NKhSzkrRhHpa` @ `8519376` lineage |
 
 ## 1. What the owner did
@@ -63,3 +63,7 @@ Owner promoted once this turn (verified). Second promotion of `ba97a8f` awaits o
 
 All services-mode variants failed identically — see `02_EFMS_001_ROUTING.md` §10. **v5 (`7bcf1b4`) exits services mode entirely** and passed **23/23 on Preview** (`dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8`); Preview authed API 500s only because env vars are production-targeted (correct-by-design; production has `DATABASE_URL`/`JWT_SECRET`).
 **Next:** owner promotes v5 Preview `dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` → agent runs production 23-route + authed smoke → closes EFMS-001/EFMS-004. Rollback candidate remains `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73`.
+
+## 10. Closure (2026-12-15)
+Owner promoted v5. Production verification: SPA **23/23** 200 html; login 200; `/api/health` + `/api/health/db` 200; `/api/sync/status` 200; `/api/projects/options` 200; unknown-API 404 json; JS asset 200. Only `/api/inventory` fails — externally (EFMS-003 tunnel 530 → 502 `MMS_UNAVAILABLE`), unrelated to deployment mode.
+**EFMS-004: FIXED — VERIFIED.** Release procedure proven: Preview (share-link probe) → owner promote → production matrix. Rollback = redeploy prior production deployment.
