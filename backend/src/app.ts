@@ -21,8 +21,9 @@ import reviewRoutes from "./modules/review/review.routes";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes";
 import dataRoutes from "./modules/data/data.routes";
 import cronRoutes from "./modules/cron/cron.routes";
-import siteDispenseRoutes, { managersRoutes } from "./modules/site-dispense/siteDispense.routes";
 import inventoryRoutes from "./modules/inventory/inventory.routes";
+import syncRoutes from "./modules/sync/sync.routes";
+import siteDispenseRoutes, { managersRoutes } from "./modules/site-dispense/siteDispense.routes";
 import prisma from "./config/prisma";
 import { Prisma } from "@prisma/client";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -223,6 +224,7 @@ app.use("/api/site-dispense-requests", siteDispenseRoutes);
 app.use("/api/managers", managersRoutes);
 app.use("/api/inventory", inventoryRoutes);
 app.use("/api/data", dataRoutes);
+app.use("/api/sync", syncRoutes);
 app.use("/api/cron", cronRoutes);
 
 app.use((req, res) => {

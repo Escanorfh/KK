@@ -11,4 +11,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
     const result = await ipcRenderer.invoke("fetch-data", { url, options });
     return result;
   },
+  /** معلومات وضع سطح المكتب (SQLite المحلي/الوضع) — IPC محدد وآمن، بلا SQL */
+  desktopInfo: async () => {
+    return ipcRenderer.invoke("efms:desktop-info");
+  },
 });

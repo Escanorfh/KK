@@ -15,6 +15,81 @@ function diagLog(msg) {
     fs.appendFileSync(DIAG_LOG, `[${new Date().toISOString()}] ${msg}\n`);
   } catch (e) {}
 }
+
+// ── SQLite local mode (الخطة 5): EFMS_MODE=desktop يفعّل Backend محلي SQLite ──
+// القاعدة في userData (خارج مجلد التثبيت) وتبقى بعد التحديث/إعادة التثبيت فوقها.
+// عند غياب EFMS_MODE يبقى التشغيل الحالي (واجهة + /api على السيرفر البعيد) كما هو — لا كسر.
+const SQLITE_DIR = () => {
+  try {
+    return app.getPath("userData");
+  } catch {
+    return path.join(require("node:os").tmpdir(), "efms-data");
+  }
+};
+const LOCAL_BACKEND_PORT = 5000;
+let localBackendProc = null;
+
+function getDesktopEnv() {
+  const dir = SQLITE_DIR();
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+  diagLog(`DESKTOP_SQLITE_DIR: ${dir}`);
+  return {
+    ...process.env,
+    EFMS_MODE: "desktop",
+    EFMS_SQLITE_DIR: dir,
+    PORT: String(LOCAL_BACKEND_PORT),
+    JWT_SECRET: process.env.EFMS_DESKTOP_JWT_SECRET || "efms-desktop-local-dev-secret-change-me",
+  };
+}
+
+async function startLocalBackendIfNeeded() {
+  if (process.env.EFMS_DESKTOP_SQLITE !== "1") {
+    diagLog("DESKTOP_SQLITE: disabled (set EFMS_DESKTOP_SQLITE=1 to enable local SQLite backend)");
+    return;
+  }
+  const { spawn } = require("node:child_process");
+  // مسار Backend المُبنى داخل الحزمة (sync-desktop يبنيه مسبقاً) أو مجلد التطوير
+  const candidates = [
+    path.join(__dirname, "..", "..", "backend", "dist", "server.js"),
+    path.join(process.resourcesPath || "", "backend", "dist", "server.js"),
+    path.join(__dirname, "..", "backend-dist", "server.js"),
+  ];
+  const entry = candidates.find((p) => { try { return fs.existsSync(p); } catch { return false; } });
+  if (!entry) {
+    diagLog("DESKTOP_SQLITE: backend build not found (backend/dist/server.js missing) — skipping local backend, remote API remains");
+    return;
+  }
+  diagLog(`DESKTOP_SQLITE: starting local backend ${entry} on ${LOCAL_BACKEND_PORT}`);
+  try {
+    localBackendProc = spawn(process.execPath, [entry], {
+      env: getDesktopEnv(),
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    localBackendProc.stdout.on("data", (d) => diagLog(`LOCAL_BE: ${String(d).trim().slice(0, 200)}`));
+    localBackendProc.stderr.on("data", (d) => diagLog(`LOCAL_BE_ERR: ${String(d).trim().slice(0, 300)}`));
+    localBackendProc.on("exit", (code) => diagLog(`LOCAL_BE_EXIT: ${code}`));
+  } catch (err) {
+    diagLog(`DESKTOP_SQLITE_START_FAILED: ${err && err.message ? err.message : String(err)}`);
+  }
+}
+
+function stopLocalBackend() {
+  if (localBackendProc) {
+    try { localBackendProc.kill(); } catch (e) {}
+    localBackendProc = null;
+  }
+}
+
+// IPC آمن ومحدد (الخطة 5.2): معلومات وضع سطح المكتب فقط — بلا SQL للـ Renderer
+ipcMain.handle("efms:desktop-info", () => {
+  return {
+    mode: process.env.EFMS_DESKTOP_SQLITE === "1" ? "desktop-sqlite" : "web-remote",
+    sqliteDir: process.env.EFMS_DESKTOP_SQLITE === "1" ? SQLITE_DIR() : null,
+    localBackendPort: LOCAL_BACKEND_PORT,
+    appVersion: (() => { try { return app.getVersion(); } catch { return "unknown"; } })(),
+  };
+});
 diagLog("MAIN_PROCESS_BOOT: electron ver=" + process.versions.electron);
 process.on("uncaughtException", (err) => {
   diagLog(`UNCAUGHT_EXCEPTION: ${err ? err.stack || err.message : err}`);
@@ -281,6 +356,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
+    void startLocalBackendIfNeeded();
     void startApplication();
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0 && activeServer) {
@@ -290,6 +366,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("window-all-closed", () => {
+    stopLocalBackend();
     if (activeServer) {
       activeServer.close();
       activeServer = null;
@@ -300,6 +377,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("will-quit", () => {
+    stopLocalBackend();
     if (activeServer) {
       activeServer.close();
       activeServer = null;

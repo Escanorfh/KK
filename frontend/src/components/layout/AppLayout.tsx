@@ -24,9 +24,11 @@ import {
   List,
   X,
   Download,
+  RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import ConnectionStatus from "@/components/ConnectionStatus";
+import { runSync, getLastSyncAt, type SyncSummary } from "@/lib/offline/sync";
 import { useAuth } from "@/context/AuthContext";
 import type { Role } from "@/types";
 
@@ -100,6 +102,36 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSync, setLastSync] = useState<string | null>(() => getLastSyncAt());
+
+  const handleSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const s: SyncSummary = await runSync();
+      setLastSync(s.lastSyncAt);
+      if (s.rejected > 0 || s.conflicts > 0) {
+        toast(
+          `المزامنة: قُبل ${s.accepted}، مكرر ${s.duplicates}، مرفوض ${s.rejected}، تعارض ${s.conflicts} — راجع «حالة الاتصال» للتفاصيل`,
+          { icon: "⚠️", duration: 6000 }
+        );
+      } else if (s.pulled > 0) {
+        toast.success(`تمت المزامنة — جُلب ${s.pulled} سجلاً جديداً من الخادم`);
+      } else if (s.accepted > 0 || s.duplicates > 0) {
+        toast.success(`تمت المزامنة بنجاح (${s.accepted} عملية جديدة${s.duplicates ? `، ${s.duplicates} مكررة تم تجاهلها بأمان` : ""})`);
+      } else {
+        toast.success("لا توجد تغييرات جديدة");
+      }
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      const msg = err instanceof Error ? err.message : "فشلت المزامنة";
+      if (code === "OFFLINE") toast.error(msg);
+      else toast.error(`فشلت المزامنة: ${msg}`);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleSwitch = async (pid: number) => {
     setSwitcherOpen(false);
@@ -204,6 +236,15 @@ export default function AppLayout() {
               </div>
             )}
           </div>
+          <button
+            onClick={() => void handleSync()}
+            disabled={syncing}
+            title={lastSync ? `آخر مزامنة: ${new Date(lastSync).toLocaleString("ar-EG")}` : "مزامنة البيانات مع الخادم الآن"}
+            className="flex items-center gap-1.5 rounded-full border border-primary-200 bg-primary-50 text-primary-700 px-3 py-1.5 text-[11px] font-bold hover:bg-primary-100 disabled:opacity-60 transition-colors"
+          >
+            <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
+            {syncing ? "جاري المزامنة…" : "مزامنة"}
+          </button>
           <ConnectionStatus />
         </div>
       </header>
