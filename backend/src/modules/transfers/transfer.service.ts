@@ -221,11 +221,48 @@ export async function reject(id: number, userId: number, reason: string, scope?:
   return updated;
 }
 
-export async function cancel(id: number, userId: number, scope?: number[] | null) {
+/**
+ * EFMS-009 (قرار معتمد — الخيار A): الإلغاء لصاحب الطلب الأصلي أو ROOT/ADMIN فقط.
+ * النطاق المشروعي يبقى شرطاً إضافياً (لغير الـ admins) كما هو في reject/get.
+ * الدالة نقية وقابلة للاختبار بلا DB.
+ */
+export function canCancelTransfer(args: {
+  submittedById: number;
+  actorId: number;
+  actorRole?: string | null;
+  scope?: number[] | null;
+  fromProjectId?: number | null;
+  toProjectId?: number | null;
+}): boolean {
+  const { submittedById, actorId, actorRole, scope, fromProjectId, toProjectId } = args;
+  const isAdminLike = actorRole === "ROOT" || actorRole === "ADMIN";
+  if (!isAdminLike && actorId !== submittedById) return false;
+  if (scope) {
+    const inScope =
+      (fromProjectId != null && scope.includes(fromProjectId)) ||
+      (toProjectId != null && scope.includes(toProjectId));
+    if (!inScope) return false;
+  }
+  return true;
+}
+
+export async function cancel(
+  id: number,
+  userId: number,
+  scope?: number[] | null,
+  actorRole?: string | null
+) {
   const existing = await prisma.equipmentTransfer.findUnique({ where: { id } });
   if (!existing) fail("عملية النقل غير موجودة", 404);
   if (existing.status !== "PENDING") fail("لا يمكن إلغاء عملية غير معلقة", 409);
-  const allowed = !scope || (existing.fromProjectId != null && scope.includes(existing.fromProjectId)) || (existing.toProjectId != null && scope.includes(existing.toProjectId));
+  const allowed = canCancelTransfer({
+    submittedById: existing.submittedById,
+    actorId: userId,
+    actorRole,
+    scope,
+    fromProjectId: existing.fromProjectId,
+    toProjectId: existing.toProjectId,
+  });
   if (!allowed) fail("عملية النقل غير مصرح بها", 404);
   const updated = await prisma.equipmentTransfer.update({
     where: { id },

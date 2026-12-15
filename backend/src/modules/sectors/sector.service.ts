@@ -48,7 +48,15 @@ export async function list(projectId?: number, scope?: number[] | null) {
       where: and.length ? { AND: and } : {},
       orderBy: [{ projectId: "asc" }, { name: "asc" }],
       include: {
-        _count: { select: { equipment: true } },
+        // EFMS-008: الـ _count العام كان بيكشف إجمالي معدات القطاع لكل المشاريع.
+        // للمستخدم المقيّد بنعدّ بس معدات مشاريعه (نفس سياسة الرؤية الحالية للمعدات بلا مشروع).
+        _count: {
+          select: {
+            equipment: scope
+              ? { where: { OR: [{ projectId: { in: scope } }, { projectId: null }] } }
+              : true,
+          },
+        },
         project: { select: { id: true, name: true } },
         projectSectors: {
           where: { active: true, ...(scope ? { projectId: { in: scope } } : {}) },
@@ -57,7 +65,8 @@ export async function list(projectId?: number, scope?: number[] | null) {
         },
       },
     }),
-    lastDayEquipmentCounts(),
+    // EFMS-008: تمرير النطاق حتى عدّاد آخر يوم لا يجمع معدات خارج صلاحية الطالب
+    lastDayEquipmentCounts(scope),
   ]);
 
   // عدّاد المعدات من شيت الـ day (آخر يوم) — لأن المعدات بتتنقل، ولو مفيش سجل يومي خالص نرجع للإسناد الحالي
