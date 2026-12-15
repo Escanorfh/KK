@@ -186,6 +186,7 @@ export default function WorkPage() {
   const [sectorFilter, setSectorFilter] = useState("");
   const [sectors, setSectors] = useState<SectorRow[]>([]);
   const [inventory, setInventory] = useState<ProjectInventoryItem[]>([]);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [partNameSuggestions, setPartNameSuggestions] = useState<string[]>([]);
   const [showPartNameSuggestions, setShowPartNameSuggestions] = useState(false);
   const [activePartRowIndex, setActivePartRowIndex] = useState(-1);
@@ -197,16 +198,20 @@ export default function WorkPage() {
   }, []);
 
   useEffect(() => {
-    console.log("DEBUG: Current form.projectId:", form.projectId); // للتشخيص
     if (form.projectId) {
-      getProjectInventory(String(form.projectId))
+      getProjectInventory(Number(form.projectId))
         .then((data) => {
-          console.log("DEBUG: Inventory data received:", data); // للتشخيص
-          setInventory(data);
+          setInventory(data.items);
+          setInventoryError(null);
         })
-        .catch(() => setInventory([]));
+        .catch((err) => {
+          // فشل تحميل اقتراحات الأصناف لا يمنع إكمال النموذج — يُعرض تنبيه صغير فقط
+          setInventory([]);
+          setInventoryError(getApiError(err));
+        });
     } else {
       setInventory([]);
+      setInventoryError(null);
     }
   }, [form.projectId]);
 
@@ -1012,6 +1017,11 @@ export default function WorkPage() {
               </button>
             </div>
             <div className="border border-slate-200 rounded-lg overflow-hidden">
+              {inventoryError && (
+                <div className="px-3 py-2 bg-amber-50 border-b border-amber-200 text-[11px] text-amber-800">
+                  تعذّر تحميل اقتراحات الأصناف من المخزون ({inventoryError}) — يمكنك كتابة اسم الصنف يدوياً.
+                </div>
+              )}
               <div className="grid grid-cols-[1fr_1fr_80px_1fr_36px] gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600">
                 <span>الصنف</span>
                 <span>الكود</span>

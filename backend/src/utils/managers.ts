@@ -183,6 +183,205 @@ function toText(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+/** رقم كمية: يقبل رقماً أو نصاً رقمياً، ويرفض الفراغ/NaN. المقادير الكسرية مسموحة (كميات مخزون). */
+function toQuantity(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string" && value.trim()) {
+    const n = Number(value.trim().replace(/,/g, ""));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+/** معرّف مرجعي: نصي أو رقمي موجب — يُحوَّل لنص دائماً لثبات الـ DTO */
+function toRefId(value: unknown): string | null {
+  if (typeof value === "string" && value.trim()) return value.trim();
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return String(value);
+  return null;
+}
+
+/**
+ * استخراج مصفوفة من أي شكل ردّ معروف: مصفوفة مباشرة، أو {items|data|results|storages|projects}،
+ * أو مغلف {ok:true,data:[...]} / {data:{items:[...]}} — مرونة مقصودة لأن عقد المخازن غير موثّق بعد.
+ * يرجع null لو الشكل غير مفهوم (يُحوَّل لاحقاً لخطأ صريح لا لقائمة فارغة صامتة).
+ */
+function extractArray(body: unknown, keys: string[]): unknown[] | null {
+  if (Array.isArray(body)) return body;
+  if (!body || typeof body !== "object") return null;
+  const obj = body as JsonRecord;
+  for (const key of keys) {
+    if (Array.isArray(obj[key])) return obj[key] as unknown[];
+  }
+  const data = obj.data;
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === "object") {
+    const inner = data as JsonRecord;
+    for (const key of keys) {
+      if (Array.isArray(inner[key])) return inner[key] as unknown[];
+    }
+    if (Array.isArray(inner.items)) return inner.items as unknown[];
+  }
+  return null;
+}
+
+export interface ManagersStorageBalanceItem {
+  itemId: string;
+  itemName: string;
+  unit: string | null;
+  balance: number;
+  consumed: number | null;
+  remaining: number | null;
+  storageId: string;
+  storageName: string | null;
+}
+
+export interface ManagersStorageInventory {
+  storageId: string;
+  storageName: string | null;
+  items: ManagersStorageBalanceItem[];
+}
+
+/** قراءة بند مخزن واحد من أي شكل ردّ: حقول بديلة (balance|quantity|initialBalance...) بلا افتراض شكل وحيد */
+function readStorageMeta(raw: JsonRecord): { id: string; name: string | null } | null {
+  const id =
+    toRefId(raw.id) ?? toRefId(raw.storageId) ?? toRefId(raw.storage_id) ?? toRefId(raw.code);
+  if (!id) return null;
+  const name =
+    toText(raw.name) ?? toText(raw.title) ?? toText(raw.storageName) ?? toText(raw.storage_name);
+  return { id, name };
+}
+
+function readBalanceItem(raw: JsonRecord, storage: { id: string; name: string | null }): ManagersStorageBalanceItem | null {
+  const itemId =
+    toRefId(raw.itemId) ?? toRefId(raw.item_id) ?? toRefId(raw.id) ?? toRefId(raw.code);
+  const itemName = toText(raw.itemName) ?? toText(raw.item_name) ?? toText(raw.name) ?? toText(raw.title);
+  if (!itemId || !itemName) return null;
+  const balance =
+    toQuantity(raw.balance) ??
+    toQuantity(raw.quantity) ??
+    toQuantity(raw.initialBalance) ??
+    toQuantity(raw.initial_balance) ??
+    toQuantity(raw.stock) ??
+    toQuantity(raw.onHand) ??
+    toQuantity(raw.on_hand);
+  if (balance === null) return null;
+  const unit = toText(raw.unit) ?? toText(raw.unitName) ?? toText(raw.unit_name);
+  const consumed =
+    toQuantity(raw.consumed) ?? toQuantity(raw.consumption) ?? toQuantity(raw.used);
+  const explicitRemaining =
+    toQuantity(raw.remaining) ?? toQuantity(raw.remain) ?? toQuantity(raw.remainingBalance);
+  const remaining = explicitRemaining ?? (consumed !== null ? balance - consumed : null);
+  return {
+    itemId,
+    itemName,
+    unit,
+    balance,
+    consumed,
+    remaining,
+    storageId: toRefId(raw.storageId) ?? toRefId(raw.storage_id) ?? storage.id,
+    storageName:
+      toText(raw.storageName) ?? toText(raw.storage_name) ?? storage.name,
+  };
+}
+
+/**
+ * جلب مخازن MMS وأرصدتها من الخادم (قراءة فقط).
+ * المرونة في الأشكال مقصودة لأن عقد المخازن غير موثّق بعد إصلاح MMS —
+ * لكن النموذج المُرجَع ثابت: {storageId, storageName, items:[...]} لكل مخزن.
+ * فشل مخزن منفرد لا يُخفى: يُرمى كخطأ بعد جمع سياق المخازن إن فشل الكل،
+ * أو يُسجَّل في warnings عند نجاح البعض (انظر المستدعي في وحدة inventory).
+ */
+export async function managersStorageInventory(): Promise<{
+  storages: ManagersStorageInventory[];
+  warnings: { code: string; message: string }[];
+}> {
+  const warnings: { code: string; message: string }[] = [];
+  const storagesBody = await request<unknown>("/storages");
+  const rawStorages = extractArray(storagesBody, ["storages", "items", "results", "data"]);
+  if (rawStorages === null) {
+    throw new ManagersApiError(
+      "ردّ نظام المدرين لقائمة المخازن غير متوافق مع المتوقع",
+      502
+    );
+  }
+
+  const metas: { id: string; name: string | null }[] = [];
+  for (const entry of rawStorages) {
+    if (!entry || typeof entry !== "object") continue;
+    const meta = readStorageMeta(entry as JsonRecord);
+    if (meta && !metas.some((m) => m.id === meta.id)) metas.push(meta);
+  }
+  if (!metas.length) {
+    // قائمة فارغة صريحة من MMS (لا مخازن) — ليست خطأ، وستعرض الواجهة حالة فارغة واضحة
+    return { storages: [], warnings };
+  }
+
+  const results: ManagersStorageInventory[] = [];
+  let failed = 0;
+  for (const meta of metas) {
+    try {
+      const balanceBody = await request<unknown>(`/storages/${encodeURIComponent(meta.id)}/balance`);
+      const rawItems = extractArray(balanceBody, ["items", "balances", "results", "data"]);
+      if (rawItems === null) {
+        failed++;
+        warnings.push({
+          code: "INVENTORY_PARTIAL_FAILURE",
+          message: `ردّ رصيد المخزن «${meta.name ?? meta.id}» غير متوافق مع المتوقع`,
+        });
+        continue;
+      }
+      const items: ManagersStorageBalanceItem[] = [];
+      for (const entry of rawItems) {
+        if (!entry || typeof entry !== "object") continue;
+        const item = readBalanceItem(entry as JsonRecord, meta);
+        if (item) items.push(item);
+      }
+      results.push({ storageId: meta.id, storageName: meta.name, items });
+    } catch (err) {
+      failed++;
+      const msg = err instanceof Error ? err.message : String(err);
+      warnings.push({
+        code: "INVENTORY_PARTIAL_FAILURE",
+        message: `تعذّر تحميل رصيد المخزن «${meta.name ?? meta.id}» (${msg.slice(0, 200)})`,
+      });
+    }
+  }
+
+  if (!results.length && failed > 0) {
+    throw new ManagersApiError(
+      "تعذّر تحميل أرصدة كل مخازن نظام المدرين",
+      502
+    );
+  }
+  return { storages: results, warnings };
+}
+
+/**
+ * البحث عن رصيد صنف في مخزن (قراءة فقط) — مرآة خادمية لـ searchItemBalance القديمة في الواجهة.
+ * يرجع null لو تعذّر أو لم يُوجد الصنف (الفرق موثّق في رسالة الـ warning عند الحاجة).
+ */
+export async function managersSearchItemBalance(
+  itemId: string,
+  storageId?: string
+): Promise<ManagersStorageBalanceItem | null> {
+  const qs = new URLSearchParams({ itemId });
+  if (storageId) qs.set("storageId", storageId);
+  let body: unknown;
+  try {
+    body = await request<unknown>(`/storages/search-item?${qs.toString()}`);
+  } catch {
+    return null;
+  }
+  if (!body || typeof body !== "object") return null;
+  const obj = body as JsonRecord;
+  const candidate = (obj.item && typeof obj.item === "object" ? (obj.item as JsonRecord) : obj) as JsonRecord;
+  const storage = {
+    id: toRefId(candidate.storageId) ?? toRefId(candidate.storage_id) ?? storageId ?? "",
+    name: toText(candidate.storageName) ?? toText(candidate.storage_name),
+  };
+  return readBalanceItem(candidate, storage);
+}
+
 function readProject(raw: JsonRecord): ManagersProject | null {
   const id = toInt(raw.id);
   const title = toText(raw.title);
