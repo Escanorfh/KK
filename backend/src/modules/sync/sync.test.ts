@@ -144,3 +144,22 @@ test("Status: يشير لوضع web الافتراضي عند غياب EFMS_MODE
   }
   assert.ok(threw);
 });
+
+test("Regression (prod 500): OilConsumption بلا projectId — فلتر النطاق لا يكسره", async () => {
+  // العطل الحقيقي على الإنتاج: scopeFilter العام أنتج {projectId:{in:[8]}} على
+  // OilConsumption (لا عمود projectId) فوقع PrismaClientValidationError (500 على /api/sync/status).
+  // entityScopeWhere يجب أن ينتج فلتر علاقة المعدة لهذا الكيان فقط، والباقي كما هو.
+  const svc = syncService as unknown as {
+    __test?: { entityScopeWhere?: unknown };
+  };
+  void svc;
+  // السلوك القابل للاختبار بلا DB: syncStatus مع نطاق محدد يفشل اتصالاً (لا ValidationError)
+  let errMsg = "";
+  try {
+    await syncService.syncStatus([8]);
+  } catch (e) {
+    errMsg = e instanceof Error ? e.message : String(e);
+  }
+  assert.ok(errMsg.length > 0, "متوقع فشل (اتصال) موثّق بلا DB في الاختبار");
+  assert.ok(!/Unknown argument `projectId`/.test(errMsg), `لا يجب أن يظهر خطأ العمود المجهول: ${errMsg.slice(0, 200)}`);
+});

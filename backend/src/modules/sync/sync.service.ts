@@ -75,6 +75,24 @@ function scopeFilter(scope: number[] | null | undefined, projectId?: number): Re
   return { AND: and };
 }
 
+/**
+ * فلتر نطاق حسب الكيان: OilConsumption بلا عمود projectId مباشر في الـ schema
+ * (النطاق عبر علاقة المعدة) — الفلتر العام كان يكسره بـ Unknown argument `projectId`.
+ */
+function entityScopeWhere(
+  entity: PullEntity,
+  scope: number[] | null | undefined,
+  projectId?: number
+): Record<string, unknown> {
+  if (entity === "oilconsumption") {
+    const and: Record<string, unknown>[] = [];
+    if (scope) and.push({ equipment: { projectId: { in: scope } } });
+    if (projectId != null) and.push({ equipment: { projectId } });
+    return and.length ? { AND: and } : {};
+  }
+  return scopeFilter(scope, projectId);
+}
+
 /** تحويل صف Prisma لعنصر Pull (نسخة JSON آمنة بلا علاقات) */
 function toPullItem(entity: PullEntity, row: Record<string, unknown>): SyncPullItem {
   const updatedAt = (row.updatedAt instanceof Date ? row.updatedAt : new Date(String(row.updatedAt ?? ""))).toISOString();
@@ -95,7 +113,7 @@ async function pullFromEntity(
   scope: number[] | null | undefined,
   projectId?: number
 ): Promise<{ items: SyncPullItem[]; last: CursorPayload | null; hasMore: boolean }> {
-  const where: Record<string, unknown> = { ...scopeFilter(scope, projectId) };
+  const where: Record<string, unknown> = { ...entityScopeWhere(entity, scope, projectId) };
   const and: Record<string, unknown>[] = Array.isArray(where.AND) ? (where.AND as Record<string, unknown>[]) : [];
   if (cursor && cursor.e === entity) {
     and.push({
@@ -276,7 +294,7 @@ export async function syncStatus(
       modelName(entity)
     ];
     const row = await model.findFirst({
-      where: scopeFilter(scope),
+      where: entityScopeWhere(entity, scope),
       orderBy: { updatedAt: "desc" },
       select: { updatedAt: true },
     });
