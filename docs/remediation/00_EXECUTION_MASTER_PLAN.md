@@ -13,8 +13,8 @@
 | Order | Task doc | Finding(s) | Status | Commit(s) | Gate |
 |---|---|---|---|---|---|
 | 00 | `01_BASELINE_AND_SAFETY.md` | Baseline & safety | **FIXED — VERIFIED** (baseline evidence) | `b511bac` | Baseline clean & understood |
-| 01 | `02_EFMS_001_ROUTING.md` | EFMS-001 SPA routing | **FIXED — NOT YET VERIFIED** (v1 promoted still 404; v2 `path:/index.html` in Preview `dpl_2FGAG98NXDw6VGjpFt4qVNJ5G9BQ` @ `ba97a8f`) | `345e004`, `4dbd327`, `ba97a8f` | **2nd owner promotion** |
-| 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | **PARTIALLY FIXED** (promoted `46392a5`; Sync 500 found+fixed live; SPA pending 2nd promote) | `46392a5` | Owner promotion #2 |
+| 01 | `02_EFMS_001_ROUTING.md` | EFMS-001 SPA routing | **FIXED — VERIFIED on Preview** (v5 standard deployment @ `7bcf1b4`, 23/23; prod promote pending) | `345e004`…`1c5b8a7` (failed), `4675202`, `7bcf1b4` | **Owner promotes v5** |
+| 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | **PARTIALLY FIXED** (promoted through v4 `1c5b8a7`; v5 proven on Preview) | `46392a5`, v5 commits | Owner promotes v5 |
 | 03 | `04_EFMS_003_MMS_CONNECTIVITY.md` | EFMS-003 MMS tunnel 530 | NOT STARTED | — | External owner |
 | 04 | `05_EFMS_006_007_DAILYLOG_INTEGRITY.md` | EFMS-006 + EFMS-007 (Option A approved) | NOT STARTED | — | Automated + staging tests |
 | 05 | `06_EFMS_008_009_AUTHORIZATION.md` | EFMS-008 (Option A) + EFMS-009 (Option A) | NOT STARTED | — | Authorization tests |
@@ -23,6 +23,10 @@
 | 08 | `09_FINAL_REGRESSION_AND_REAUDIT.md` | Final re-audit | NOT STARTED | — | Final report |
 
 Status values: NOT STARTED · IN PROGRESS · BLOCKED (reason) · FIXED — VERIFIED (only with executed evidence) · FIXED — NOT YET VERIFIED · PARTIALLY FIXED · OPEN.
+
+**Evidence notes**
+- Task 01 §10: v5 Preview `dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` — SPA routes 23/23 200 html; `/api/health` 200 json; `/api/nonexistent-xyz` 404 json; JS asset 200. Share-link session, read-only GETs. Authed Preview login 500 `DATABASE_URL مفقود` = expected (envs production-only). **Production promotion of v5 still required.**
+- Task 02 §9: rounds 3–5 promoted (`dcdeeb2`, `9782e68`, `1c5b8a7`) — production matrix stayed 1/23 each time (services-mode variants). Current production `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73` @ `1c5b8a7`. v5 proven on Preview; Sync fix `46392a5` is in production (200).
 
 ## Approved business decisions (Master Execution Plan §13 — do not re-ask)
 - **EFMS-007 Option A:** refresh daily-log snapshot from the *effective* assignment on the log date. No historical backfill.

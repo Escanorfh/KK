@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | **Severity** | MEDIUM |
-| **Status** | PROMOTION DONE by owner; EFMS-001 still broken in production → second promotion required (`ba97a8f`) |
-| **Production deployment** | `dpl_3LSNFqRMGpB2x5CadwCsFGoJjLRt` @ `46392a5` (READY, target=production, rollback candidate) |
+| **Status** | Owner promoted through `1c5b8a7` (v4, still 404); **v5 `7bcf1b4` verified 23/23 on Preview — one more owner promotion required** |
+| **Production deployment** | `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73` @ `1c5b8a7` (READY, target=production, rollback candidate) |
 | **Previous production** | `dpl_6uLVKWCyjqDzodn4NKhSzkrRhHpa` @ `8519376` lineage |
 
 ## 1. What the owner did
@@ -52,3 +52,14 @@ Fix (`ba97a8f`, Preview READY): each explicit SPA rule now targets `{service:"fr
 
 ## 8. Approval history
 Owner promoted once this turn (verified). Second promotion of `ba97a8f` awaits owner — agent does not promote.
+
+## 9. Promotion rounds 3–5 (actual)
+
+| Round | Promoted | Production SPA matrix after |
+|---|---|---|
+| 3 | `dcdeeb2` (= v2 `ba97a8f` config) via redeploy | 1/23 (sub-paths 404) |
+| 4 | `9782e68` (v2' transforms) | 1/23 |
+| 5 | `1c5b8a7` (v4 `path:"/"`) | 1/23 (`dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73`) |
+
+All services-mode variants failed identically — see `02_EFMS_001_ROUTING.md` §10. **v5 (`7bcf1b4`) exits services mode entirely** and passed **23/23 on Preview** (`dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8`); Preview authed API 500s only because env vars are production-targeted (correct-by-design; production has `DATABASE_URL`/`JWT_SECRET`).
+**Next:** owner promotes v5 Preview `dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` → agent runs production 23-route + authed smoke → closes EFMS-001/EFMS-004. Rollback candidate remains `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73`.

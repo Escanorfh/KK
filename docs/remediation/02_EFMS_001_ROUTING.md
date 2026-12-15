@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | **Severity** | CRITICAL |
-| **Status** | FIXED — NOT YET VERIFIED on Preview (SSO-protected; local + config verification passed) |
-| **Commits** | `345e004` fix(efms): repair SPA deep-link routing · `4dbd327` fix(efms): route /api-docs to frontend before API catch-all |
+| **Status** | FIXED — VERIFIED on Preview (`dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` @ `7bcf1b4`); production promotion of v5 pending owner click |
+| **Commits** | `345e004` `4dbd327` `ba97a8f` (services-mode attempts, all failed live) · `9782e68` transforms · `9ce245a` string rewrites · `1c5b8a7` path `/` · `4675202`+`7bcf1b4` **v5 standard deployment (`api/index.ts`) — VERIFIED** |
 | **Branch** | `fix/efms-controlled-remediation` |
 | **Production promoted?** | **No** (gate: Task 02 / owner approval) |
 
@@ -58,6 +58,25 @@ Authenticated navigation/refresh test: cannot run until Preview is accessible or
 - Vercel services-mode rewrite semantics for explicit paths are strongly indicated (root worked via the same destination form) but the sub-path behaviour can only be proven post-promotion (or via an authenticated Preview session).
 - Future frontend routes must be added to the explicit list (catch-all is the safety net, verified last).
 - Rollback: revert `345e004`+`4dbd327` or redeploy prior production deployment — config-only, minutes.
+
+## 10. Iteration log (what actually happened — services mode cannot do SPA fallback here)
+
+| Version | Mechanism | Live result |
+|---|---|---|
+| v1 `345e004`/`4dbd327` | Explicit `{service:frontend}` rules | Prod 404 (promoted ×2) |
+| v2 `ba97a8f` | `{service:frontend, path:/index.html}` | Prod 404 (promoted) |
+| v2' `9782e68` | Service `routes[].transforms` request.path | Preview 404 (share-link probed) |
+| v3 `9ce245a` | String rewrites `/(.*)` → `/index.html` mixed with services | Preview **0/23 incl. root** (breaks the service output) |
+| v4 `1c5b8a7` | `{service:frontend, path:"/"}` | Preview 404 sub-paths (promoted, still 404) |
+| **v5 `4675202`+`7bcf1b4`** | **Exit services mode**: standard Vite project (`outputDirectory: frontend/dist`), `api/index.ts` re-exports the Express app, rewrites `/api/(.*)` → `/api/index.ts`, `/(.*)` → `/index.html`, `/api-docs` first | **Preview 23/23 PASS** (`dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8`) |
+
+Root cause (final): in services mode the Vite frontend is a static service and sub-path requests are platform-resolved against files — no SPA fallback exists regardless of rewrite form. The documented Vite SPA rewrite only works in the standard deployment mode. v5's first build failed with `[unused_function]` (functions must live in `api/`) — fixed by `api/index.ts` (`7bcf1b4`).
+
+v5 Preview evidence (share-link session, read-only GETs):
+- SPA routes **23/23** 200 `text/html`; `/api/health` 200 json; `/api/nonexistent-xyz` 404 json; main JS asset 200 `application/javascript`.
+- Authed login on Preview → **500 `DATABASE_URL مفقود`** — expected & correct: all project env vars are `target:["production"]` only (verified via env listing by key/target; values never printed). Production already has `DATABASE_URL`+`JWT_SECRET` etc., so promotion carries a working API. **Do not "fix" this by adding env vars to Preview** (would point Preview at the production DB).
+
+**Remaining step:** owner promotes `7bcf1b4` → agent re-runs the 23-route + authed smoke on production → status becomes FIXED — VERIFIED (production).
 
 ## 9. Approval history
 - Task 00 baseline: verified (281/281 backend, build green).
