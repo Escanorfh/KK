@@ -222,34 +222,41 @@ function showUnexpectedServerError(err) {
   );
 }
 
-// معالج جلب البيانات من السيرفر المحلي عبر Node.js (يتجاوز قيود الـ Renderer/CORS)
+// معالج جلب البيانات من السيرفر عبر Node.js في Main Process (يتجاوز قيود الـ Renderer/CORS)
+// مهم: https تُستخدم بـ https.request الحقيقي وإلا فشل كل إرسال لسيرفر Vercel الآمن.
 ipcMain.handle("fetch-data", async (_event, { url, options }) => {
   try {
     const u = new URL(url);
+    const isHttps = u.protocol === "https:";
+    const lib = isHttps ? require("node:https") : http;
     const headers = { ...(options?.headers || {}) };
+    const bodyData = options?.data !== undefined ? JSON.stringify(options.data) : undefined;
+    if (bodyData !== undefined) {
+      headers["Content-Type"] = headers["Content-Type"] || "application/json";
+      headers["Content-Length"] = String(Buffer.byteLength(bodyData));
+    }
     const reqOptions = {
       hostname: u.hostname,
-      port: u.port || (u.protocol === "https:" ? "443" : "80"),
+      port: u.port || (isHttps ? "443" : "80"),
       path: u.pathname + u.search,
       method: options?.method || "GET",
       headers,
-      timeout: 10000,
+      timeout: 30000,
     };
 
     return new Promise((resolve, reject) => {
-      const req = http.request(reqOptions, (res) => {
+      const req = lib.request(reqOptions, (res) => {
         const chunks = [];
         res.on("data", (chunk) => chunks.push(chunk));
         res.on("end", () => {
           const buffer = Buffer.concat(chunks);
-          try {
-            if (options?.responseType === "blob") {
-              resolve({ kind: "blob", data: buffer.toString("base64") });
-            } else {
-              resolve(JSON.parse(buffer.toString()));
-            }
-          } catch {
-            resolve(buffer.toString());
+          const text = buffer.toString("utf8");
+          let parsed = null;
+          try { parsed = JSON.parse(text); } catch { parsed = text; }
+          if (options?.responseType === "blob") {
+            resolve({ __efmsHttp: true, status: res.statusCode, statusText: res.statusMessage || "", headers: res.headers, data: buffer.toString("base64"), _blob: true });
+          } else {
+            resolve({ __efmsHttp: true, status: res.statusCode, statusText: res.statusMessage || "", headers: res.headers, data: parsed });
           }
         });
       });
@@ -258,7 +265,7 @@ ipcMain.handle("fetch-data", async (_event, { url, options }) => {
         req.destroy();
         reject("Request timed out");
       });
-      if (options?.data) req.write(JSON.stringify(options.data));
+      if (bodyData !== undefined) req.write(bodyData);
       req.end();
     });
   } catch (err) {

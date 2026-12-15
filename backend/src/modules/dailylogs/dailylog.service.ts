@@ -248,13 +248,12 @@ export async function save(input: SaveInput, userId: number, scope?: number[] | 
   });
 
   if (sameDay) {
-    const record = await prisma.dailyLog.update({
-      where: { id: sameDay.id },
-      data: dataFields(input),
-      include,
-    });
-    await logAudit(userId, "DailyLog", record.id, "UPDATE", { reason: "same-day upsert" });
-    return { record, updated: true };
+    throw Object.assign(
+      new Error(
+        `يوجد بالفعل سجل لهذه المعدة بتاريخ ${isoDay(date)} (رقم السجل #${sameDay.id}) — لتعديله استخدم «تعديل» على السجل نفسه بدل حفظ جديد`
+      ),
+      { status: 409, code: "DAILYLOG_ALREADY_EXISTS", existingId: sameDay.id }
+    );
   }
 
   await assertNoMissingDay(input.equipmentId, date);
@@ -378,13 +377,12 @@ export async function createApproved(
   });
 
   if (sameDay) {
-    const record = await db.dailyLog.update({
-      where: { id: sameDay.id },
-      data: dataFields(normalized),
-      include,
-    });
-    await logAudit(userId, "DailyLog", record.id, "UPDATE", { reason: "review approved (same-day upsert)" }, db);
-    return { record, updated: true };
+    throw Object.assign(
+      new Error(
+        `اعتماد المراجعة: يوجد بالفعل سجل لهذه المعدة بتاريخ ${isoDay(date)} (رقم السجل #${sameDay.id}) — لا يمكن اعتماد سجل مكرر؛ راجع السجل القائم أو ارفض طلب المراجعة`
+      ),
+      { status: 409, code: "DAILYLOG_ALREADY_EXISTS", existingId: sameDay.id }
+    );
   }
 
   const record = await db.dailyLog.create({
