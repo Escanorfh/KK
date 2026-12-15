@@ -5,7 +5,7 @@
   "buildCommand": "npm --prefix frontend run build",
   "outputDirectory": "frontend/dist",
   "functions": {
-    "backend/src/app.ts": {
+    "api/index.ts": {
       "maxDuration": 60,
       "includeFiles": "backend/node_modules/.prisma/client/**"
     }
@@ -17,7 +17,7 @@
     },
     {
       "source": "/api/(.*)",
-      "destination": "/backend/src/app.ts"
+      "destination": "/api/index.ts"
     },
     {
       "source": "/(.*)",
