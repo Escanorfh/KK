@@ -15,7 +15,7 @@
 | 00 | `01_BASELINE_AND_SAFETY.md` | Baseline & safety | **FIXED — VERIFIED** (baseline evidence) | `b511bac` | Baseline clean & understood |
 | 01 | `02_EFMS_001_ROUTING.md` | EFMS-001 SPA routing | **FIXED — VERIFIED (production 23/23)** | `345e004`…`1c5b8a7` (failed), `4675202`, `7bcf1b4` | Closed |
 | 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | **FIXED — VERIFIED** (v5 in production; matrix green) | `46392a5`, v5 commits | Closed |
-| 03 | `04_EFMS_003_MMS_CONNECTIVITY.md` | EFMS-003 MMS tunnel 530 | NOT STARTED | — | External owner |
+| 03 | `04_EFMS_003_MMS_CONNECTIVITY.md` | EFMS-003 MMS tunnel 530 | **BLOCKED — EXTERNAL INFRASTRUCTURE** (EFMS side verified correct; handoff written) | — | MMS infra owner |
 | 04 | `05_EFMS_006_007_DAILYLOG_INTEGRITY.md` | EFMS-006 + EFMS-007 (Option A approved) | NOT STARTED | — | Automated + staging tests |
 | 05 | `06_EFMS_008_009_AUTHORIZATION.md` | EFMS-008 (Option A) + EFMS-009 (Option A) | NOT STARTED | — | Authorization tests |
 | 06 | `07_EFMS_002_DEPENDENCY_REMEDIATION.md` | EFMS-002 waves A–F | NOT STARTED | — | Each wave reviewed independently |
