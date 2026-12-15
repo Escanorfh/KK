@@ -155,9 +155,9 @@ function isoDay(date: Date) {
  * اليوم لازم يمسق آخر يوم مسجّل للمعدة — من غيره السجلات بتتخطى أيام والعداد بيضل قديم.
  * أول سجل للمعدة بيتقبل في أي تاريخ لأنه مفيش يوم ناقص قبله.
  */
-async function assertNoMissingDay(equipmentId: number, date: Date) {
-  const last = await prisma.dailyLog.findFirst({
-    where: { equipmentId, date: { lt: date } },
+async function assertNoMissingDay(equipmentId: number, date: Date, excludeId?: number, db: any = prisma) {
+  const last = await db.dailyLog.findFirst({
+    where: { equipmentId, date: { lt: date }, ...(excludeId != null ? { NOT: { id: excludeId } } : {}) },
     orderBy: { date: "desc" },
     select: { date: true },
   });
@@ -429,11 +429,32 @@ export async function update(id: number, input: Partial<SaveInput>, userId: numb
     if (conflict) {
       throw Object.assign(new Error("يوجد سجل آخر لنفس المعدة في نفس التاريخ"), { status: 409 });
     }
+    // EFMS-006: تحريك التاريخ/المعدة يخضع لنفس قاعدة تسلسل الأيام عند الإنشاء
+    // (السجل نفسه مستثنى من الاستعلام حتى لا يحسب نفسه يوماً سابقاً).
+    await assertNoMissingDay(equipmentId, date, id);
   }
 
   if (equipment.trackingMode !== "KM") {
     const effectiveEnd = input.endMeter !== undefined ? input.endMeter : existing.endMeter;
     await assertMeterNotBelowBaseline(equipmentId, date, effectiveEnd, id);
+  }
+
+  // EFMS-007 (قرار معتمد — الخيار A): عند تغيير المعدة فقط تُجدَّد اللقطة من
+  // إسناد المعدة الجديدة الفعّال في تاريخ السجل (resolveEquipmentAssignmentAtDate)،
+  // لا من مشروعها الحالي. بدون تغيير معدة تبقى اللقطة التاريخية كما هي.
+  let snapshotPatch: Record<string, unknown> = {};
+  if (equipmentChanged) {
+    const ctx = await captureContext(equipmentId, date, equipment);
+    snapshotPatch = {
+      projectId: ctx.projectId,
+      sectorId: ctx.sectorId,
+      contextSource: ctx.contextSource,
+      projectCode: ctx.projectCode,
+      projectName: ctx.projectName,
+      sectorName: ctx.sectorName,
+      equipmentCode: ctx.equipmentCode,
+      equipmentName: ctx.equipmentName,
+    };
   }
 
   const merge = <T>(newValue: T | null | undefined, oldValue: T): T =>
@@ -452,6 +473,7 @@ export async function update(id: number, input: Partial<SaveInput>, userId: numb
       condition: merge(input.condition, existing.condition),
       conditionNote: merge(input.conditionNote, existing.conditionNote),
       notes: merge(input.notes, existing.notes),
+      ...snapshotPatch,
     },
     include,
   });
