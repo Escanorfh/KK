@@ -23,7 +23,10 @@
   "rewrites": [
     {
       "source": "/api-docs",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/api/(.*)",
@@ -33,91 +36,156 @@
     },
     {
       "source": "/login",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/select",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/dashboard",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/day",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/data-day",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/work",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/data-work",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/faults",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/oil-alerts",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/oil-consumptions",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/equipment",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/equipment/new",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/transfers",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/repair-orders",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/need-requests",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/inventory",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/review",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/tracking-modes",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/projects",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/users",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/data-management",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend",
+        "path": "/"
+      }
     },
     {
       "source": "/(.*)",
-      "destination": "/index.html"
+      "destination": {
+        "service": "frontend"
+      }
     }
   ],
   "headers": [
