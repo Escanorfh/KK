@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Loader2, FolderKanban } from "lucide-react";
+import { Loader2, FolderKanban, RefreshCw, WifiOff } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { getApiError } from "@/lib/api";
 import toast from "react-hot-toast";
@@ -10,9 +10,24 @@ import toast from "react-hot-toast";
  * تعرض المشاريع المتاحة للمستخدم (المصدر: backend عبر context) على هيئة Cards.
  */
 export default function ProjectSelectionPage() {
-  const { token, activeProjectId, availableProjects, isProjectOptionsLoading, selectProject } = useAuth();
+  const {
+    token,
+    activeProjectId,
+    availableProjects,
+    projectsLoading,
+    projectsError,
+    projectsSource,
+    refreshProjects,
+    selectProject,
+  } = useAuth();
   const navigate = useNavigate();
   const [submittingId, setSubmittingId] = useState<number | null>(null);
+
+  // عند فتح الصفحة: إعادة جلب من الخادم مرة واحدة (يعالج ربط المشروع بعد أول login)
+  useEffect(() => {
+    void refreshProjects();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   if (!token) {
     return <Navigate to="/login" replace />;
@@ -34,7 +49,7 @@ export default function ProjectSelectionPage() {
     }
   };
 
-  const loading = isProjectOptionsLoading || availableProjects.length === 0;
+  const loading = projectsLoading;
 
   return (
     <div className="min-h-screen bg-slate-100 flex items-center justify-center px-4 py-10">
@@ -56,29 +71,59 @@ export default function ProjectSelectionPage() {
               <Loader2 size={18} className="animate-spin" />
               جارٍ تحميل المشاريع…
             </div>
-          ) : availableProjects.length === 0 ? (
-            <div className="py-16 text-center text-slate-500 text-sm font-semibold">لا توجد مشاريع متاحة لهذا المستخدم.</div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {availableProjects.map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => void handleSelect(p.id)}
-                  disabled={submittingId != null}
-                  className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
-                      <FolderKanban size={20} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
-                      {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
-                    </div>
-                  </div>
-                </button>
-              ))}
+          ) : projectsError ? (
+            <div className="py-10 text-center">
+              <p className="text-red-600 text-sm font-semibold mb-1">تعذّر تحميل المشاريع</p>
+              <p className="text-slate-500 text-xs mb-5">{projectsError}</p>
+              <button
+                onClick={() => void refreshProjects()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-700 text-white text-sm font-bold hover:bg-primary-800 transition-colors"
+              >
+                <RefreshCw size={15} />
+                إعادة المحاولة
+              </button>
             </div>
+          ) : availableProjects.length === 0 ? (
+            <div className="py-10 text-center">
+              <p className="text-slate-700 text-sm font-semibold mb-1">لا توجد مشاريع مربوطة بحسابك.</p>
+              <p className="text-slate-500 text-xs mb-5">تواصل مع الإدارة لربط مشروع بحسابك.</p>
+              <button
+                onClick={() => void refreshProjects()}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50 transition-colors"
+              >
+                <RefreshCw size={15} />
+                إعادة المحاولة
+              </button>
+            </div>
+          ) : (
+            <>
+              {projectsSource === "cache" && (
+                <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+                  <WifiOff size={15} className="shrink-0" />
+                  <span>أنت تعمل بدون اتصال، قد تكون القائمة غير محدّثة.</span>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {availableProjects.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => void handleSelect(p.id)}
+                    disabled={submittingId != null}
+                    className="text-start rounded-xl border border-slate-200 bg-white px-5 py-4 transition-all hover:border-primary-500 hover:shadow-lg disabled:opacity-60"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-primary-50 text-primary-700 flex items-center justify-center">
+                        <FolderKanban size={20} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-800 truncate">{p.name}</div>
+                        {p.code ? <div className="text-[11px] font-semibold text-slate-500 font-mono">{p.code}</div> : null}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           <div className="mt-8 pt-6 border-t border-slate-100">

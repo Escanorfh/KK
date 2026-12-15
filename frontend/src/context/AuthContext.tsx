@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Project, User } from "@/types";
 import {
   lockOutboxWorker,
@@ -11,6 +11,8 @@ import {
 import { listOutbox } from "@/lib/offline/db";
 import {
   handleSessionTransition,
+  isOfflineError,
+  getApiError,
   safeClearKvCoordinated,
   setActiveProjectId as setActiveProjectModuleId,
   beginActiveProjectChange,
@@ -19,6 +21,8 @@ import { projectOptions } from "@/services/projects";
 
 const ACTIVE_PROJECT_KEY = "efms_active_project";
 
+type ProjectsSource = "server" | "cache" | null;
+
 interface AuthContextValue {
   token: string | null;
   user: User | null;
@@ -26,6 +30,10 @@ interface AuthContextValue {
   activeProjectName: string | null;
   availableProjects: Project[];
   isProjectOptionsLoading: boolean;
+  projectsLoading: boolean;
+  projectsError: string | null;
+  projectsSource: ProjectsSource;
+  refreshProjects: () => Promise<void>;
   selectProject: (projectId: number) => Promise<void>;
   switchProject: (projectId: number) => Promise<void>;
   clearActiveProject: () => void;
@@ -71,48 +79,100 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
   const [isProjectOptionsLoading, setIsProjectOptionsLoading] = useState(false);
+  const [projectsError, setProjectsError] = useState<string | null>(null);
+  const [projectsSource, setProjectsSource] = useState<ProjectsSource>(null);
+  const projectsReqId = useRef(0);
+  // مراجع للقيم الثابتة داخل callbacks كي لا تعتمد update/store على إعادة إنشاء الدوال
+  const activeProjectIdRef = useRef(activeProjectId);
+  activeProjectIdRef.current = activeProjectId;
+  const userRef = useRef(user);
+  userRef.current = user;
 
-  // تحميل المشاريع المتاحة حسب الدور (backend هو المصدر النهائي للصلاحية)
+  const clearActiveProject = useCallback((): void => {
+    setActiveProjectModuleId(null);
+    setActiveProjectIdState(null);
+    setActiveProjectName(null);
+    localStorage.removeItem(ACTIVE_PROJECT_KEY);
+    beginActiveProjectChange();
+  }, []);
+
+  /** تحديث نسخة المستخدم المخزّنة (state + localStorage) بقائمة المشاريع الفعلية من الخادم */
+  const syncStoredUserProjects = useCallback((mapped: Project[]): void => {
+    const current = userRef.current;
+    if (!current) return;
+    const next: User = { ...current, projects: mapped.map((p) => ({ id: p.id, name: p.name })) };
+    userRef.current = next;
+    setUser(next);
+    try {
+      localStorage.setItem("efms_user", JSON.stringify(next));
+    } catch {
+      // التخزين ممتلئ/محظور: يبقى الـ state محدّثاً على أي حال
+    }
+  }, []);
+
+  /**
+   * جلب المشاريع من الخادم لكل الأدوار (الخادم يقيّدها بـ scope).
+   * عند فشل شبكة فقط: fallback لآخر قائمة مخزّنة في الجلسة مع وسم المصدر "cache".
+   * أي خطأ آخر: projectsError صريح (لا ابتلاع صامت)، والقائمة فارغة.
+   */
+  const loadProjects = useCallback(async (): Promise<void> => {
+    if (!token) return;
+    const reqId = ++projectsReqId.current;
+    setIsProjectOptionsLoading(true);
+    setProjectsError(null);
+    try {
+      const opts = await projectOptions();
+      if (reqId !== projectsReqId.current) return; // طلب أحدث بدأ — تجاهل النتيجة القديمة
+      const mapped: Project[] = opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name }));
+      setAvailableProjects(mapped);
+      setProjectsSource("server");
+      syncStoredUserProjects(mapped);
+      const active = activeProjectIdRef.current;
+      if (active != null && !mapped.some((p) => p.id === active)) {
+        clearActiveProject();
+      }
+    } catch (err) {
+      if (reqId !== projectsReqId.current) return;
+      console.error("[auth] failed to load projects", err);
+      const cached: Project[] = (userRef.current?.projects ?? []).map((p) => ({
+        id: p.id,
+        code: null,
+        name: p.name,
+      }));
+      if (isOfflineError(err) && cached.length > 0) {
+        setAvailableProjects(cached);
+        setProjectsSource("cache");
+        setProjectsError(null);
+      } else if (isOfflineError(err)) {
+        // انقطاع شبكة ولا توجد قائمة مخزّنة: الحالة تُعرض كخطأ قابل لإعادة المحاولة
+        setAvailableProjects([]);
+        setProjectsSource(null);
+        setProjectsError(getApiError(err));
+      } else {
+        setAvailableProjects([]);
+        setProjectsSource(null);
+        setProjectsError(getApiError(err));
+      }
+    } finally {
+      if (reqId === projectsReqId.current) setIsProjectOptionsLoading(false);
+    }
+  }, [token, clearActiveProject, syncStoredUserProjects]);
+
+  // الجلسة: بدون جلسة تُفرَّغ القائمة فوراً؛ مع جلسة تُجلب المشاريع من الخادم
   useEffect(() => {
-    let cancelled = false;
     if (!token || !user) {
       setAvailableProjects([]);
+      setProjectsSource(null);
+      setProjectsError(null);
       return;
     }
-    setIsProjectOptionsLoading(true);
-    (async () => {
-      try {
-        if (user.role === "ROOT") {
-          const opts = await projectOptions();
-          if (!cancelled) setAvailableProjects(opts.map((p) => ({ id: p.id, code: p.code ?? null, name: p.name })));
-        } else {
-          // ADMIN/MANAGER/USER: من ملفه الشخصي (UserProject) المرتبط بجلسة backend
-          const mapped = (user.projects ?? []).map((p) => ({ id: p.id, code: null, name: p.name }));
-          if (!cancelled) setAvailableProjects(mapped);
-        }
-      } catch {
-        if (!cancelled) setAvailableProjects([]);
-      } finally {
-        if (!cancelled) setIsProjectOptionsLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token, user]);
-
-  // التحقق من صحة المشروع المحفوظ بعد Refresh (إن لم يعد ضمن المشاريع المتاحة)
-  useEffect(() => {
-    if (activeProjectId == null) return;
-    if (!token || !user) {
-      clearActiveProject();
-      return;
-    }
-    if (isProjectOptionsLoading) return;
-    const found = availableProjects.some((p) => p.id === activeProjectId);
-    if (!found) clearActiveProject();
+    void loadProjects();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeProjectId, availableProjects, isProjectOptionsLoading, token, user]);
+  }, [token, user?.id]);
+
+  const refreshProjects = useCallback(async (): Promise<void> => {
+    await loadProjects();
+  }, [loadProjects]);
 
   const selectProject = async (projectId: number): Promise<void> => {
     const found = availableProjects.some((p) => p.id === projectId);
@@ -132,14 +192,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await selectProject(projectId);
   };
 
-  const clearActiveProject = (): void => {
-    setActiveProjectModuleId(null);
-    setActiveProjectIdState(null);
-    setActiveProjectName(null);
-    localStorage.removeItem(ACTIVE_PROJECT_KEY);
-    beginActiveProjectChange();
-  };
-
   const login = async (newToken: string, newUser: User): Promise<void> => {
     // قفل المعالجة مؤقتاً أثناء التبديل
     lockOutboxWorker();
@@ -149,6 +201,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearActiveProject();
       localStorage.setItem("efms_token", newToken);
       localStorage.setItem("efms_user", JSON.stringify(newUser));
+      // موعد الجلب التالي مرتبط بهوية الجلسة الجديدة
+      projectsReqId.current++;
       setToken(newToken);
       setUser(newUser);
     } finally {
@@ -190,6 +244,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         activeProjectName,
         availableProjects,
         isProjectOptionsLoading,
+        projectsLoading: isProjectOptionsLoading,
+        projectsError,
+        projectsSource,
+        refreshProjects,
         selectProject,
         switchProject,
         clearActiveProject,
