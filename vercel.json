@@ -28,6 +28,138 @@
       }
     },
     {
+      "source": "/login",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/select",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/dashboard",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/day",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/data-day",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/work",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/data-work",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/faults",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/oil-alerts",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/oil-consumptions",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/equipment",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/equipment/new",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/transfers",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/repair-orders",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/need-requests",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/inventory",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/review",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/tracking-modes",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/projects",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/users",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/data-management",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
+      "source": "/api-docs",
+      "destination": {
+        "service": "frontend"
+      }
+    },
+    {
       "source": "/(.*)",
       "destination": {
         "service": "frontend"
