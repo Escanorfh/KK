@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Save, Loader2, Plus, FilePlus2, Copy, Search, AlertTriangle, CheckCircle2, CalendarOff, X } from "lucide-react";
+import { Save, Loader2, Plus, Search, CalendarOff, X, CheckCircle2 } from "lucide-react";
 import { cn, todayLocal, toNumberOrNull, formatDate, CONDITION_LABELS, TRACKING_MODE_LABELS, trackingModeAppliesHours } from "@/lib/utils";
 import { getApiError, getApiFieldErrors, isOfflineError } from "@/lib/api";
 import { isQueued } from "@/lib/offline/queue";
 import { lookupEquipment, createEquipment, getLastMeter, type LastMeter } from "@/services/equipments";
 import { saveDailyLog, listDailyLogs, listAllDailyLogs, productivityTypes } from "@/services/dailylogs";
-import { projectOptions, listSectors } from "@/services/projects";
-import type { SectorRow } from "@/services/projects";
+import { projectOptions } from "@/services/projects";
 import type { DailyLog, Equipment, Project, TrackingMode } from "@/types";
 import { useProjectForm } from "@/hooks/useProjectForm";
 
 const inputCls =
-  "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500";
-const labelCls = "block text-[13px] font-semibold text-slate-600 mb-1.5";
+  "w-full rounded-lg border border-[#dbe2ec] px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus-[#1668b3] focus:border-[#1668b3]";
+const labelCls = "block text-[11px] font-semibold text-[#5c6b7d] mb-1";
 
 interface FormState {
   id: number | null;
@@ -64,9 +63,7 @@ const emptyForm: FormState = {
 function dayBefore(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   const prev = new Date(y, m - 1, d - 1);
-  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}-${String(
-    prev.getDate()
-  ).padStart(2, "0")}`;
+  return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}-${String(prev.getDate()).padStart(2, "0")}`;
 }
 
 export default function DayPage() {
@@ -86,8 +83,8 @@ export default function DayPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [projects, setProjects] = useState<Pick<Project, "id" | "code" | "name">[]>([]);
   const [projectFilter, setProjectFilter] = useState("");
-  const [sectorFilter, setSectorFilter] = useState("");
-  const [sectors, setSectors] = useState<SectorRow[]>([]);
+  // sectorFilter removed — no longer used in redesigned UI
+  const sectorFilter = "";
   const [showCreate, setShowCreate] = useState(false);
   const [newEqName, setNewEqName] = useState("");
   const [newEqProject, setNewEqProject] = useState("");
@@ -130,17 +127,7 @@ export default function DayPage() {
     }
   }, [date, projectFilter, sectorFilter]);
 
-  useEffect(() => {
-    const pid = projectFilter ? Number(projectFilter) : undefined;
-    listSectors(pid)
-      .then((s) => {
-        setSectors(s);
-        if (sectorFilter && !s.some((x) => String(x.id) === sectorFilter)) {
-          setSectorFilter("");
-        }
-      })
-      .catch(() => setSectors([]));
-  }, [projectFilter]);
+  // sectors state removed — no longer used in redesigned UI
 
   // Re-resolve project context once Projects finish loading.
   useEffect(() => {
@@ -463,8 +450,7 @@ export default function DayPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  /**
-   * «اليوم متوقف» — ينسخ بيانات اليوم السابق بالكامل إلى اليوم الحالي
+  /** «اليوم متوقف» — ينسخ بيانات اليوم السابق بالكامل إلى اليوم الحالي
    * مع تعليم كل المعدات «متوقف» ووضع الملحوظة على كل سجلات اليوم.
    */
   const handleStopDay = async () => {
@@ -577,137 +563,66 @@ export default function DayPage() {
 
   const err = (key: string) => fieldErrors[key]?.[0];
 
-  const renderPendingItem = (rec: DailyLog) => {
+  const renderPendingItem = (rec: DailyLog, idx: number) => {
     const already = recordedToday.has(rec.equipmentId);
+    const action = () => {
+      if (already) {
+        editRecord(rec);
+      } else {
+        copyRecordToNewDay(rec);
+      }
+    };
     return (
-      <button
-        key={rec.id}
-        type="button"
-        onClick={() => {
-          if (already) {
-            editRecord(rec);
-          } else {
-            copyRecordToNewDay(rec);
-          }
-        }}
-        className={cn(
-          "w-full px-4 py-3 border-b last:border-0 transition-colors",
-          already
-            ? "bg-slate-800 border-slate-700 text-white"
-            : "bg-white border-slate-100 text-slate-900 hover:bg-primary-50"
-        )}
-      >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className={`text-sm font-semibold truncate flex items-center gap-2 ${already ? "text-white" : "text-slate-800"}`}>
-              <span className="truncate">{rec.equipment.code}</span>
-              {rec.condition && (
-                <span
-                  title={rec.conditionNote || undefined}
-                  className={cn(
-                    "shrink-0 text-[11px] font-bold rounded-full px-2 py-0.5",
-                    rec.condition === "GOOD" &&
-                      (already ? "bg-emerald-900/30 text-emerald-300" : "bg-emerald-100 text-emerald-700"),
-                    rec.condition === "BROKEN" &&
-                      (already ? "bg-red-900/30 text-red-300" : "bg-red-100 text-red-700"),
-                    rec.condition === "STOPPED" &&
-                      (already ? "bg-amber-900/30 text-amber-300" : "bg-amber-100 text-amber-700")
-                  )}
-                >
-                  {CONDITION_LABELS[rec.condition]}
-                </span>
-              )}
-            </div>
-            <div className={`text-xs mt-0.5 flex items-center gap-2 flex-wrap ${already ? "text-slate-400" : "text-slate-500"}`}>
-              <span dir="ltr" className={`font-mono ${already ? "text-primary-400" : "text-primary-700"}`}>
-                {rec.equipment.code}
-              </span>
-              <span>
-                ساعات: {rec.operatingHours ?? "—"} | ديزل: {rec.diesel ?? "—"}
-              </span>
-              {already && (
-                <span className="text-[11px] font-semibold text-primary-400 bg-slate-700 px-1.5 py-0.5 rounded">
-                  مسجّل اليوم — الضغط يفتح للتعديل
-                </span>
-              )}
-              {rec.conditionNote && (
-                <span
-                  className={`text-slate-300 truncate max-w-[180px] ${already ? "text-slate-300" : "text-slate-400"}`}
-                  title={rec.conditionNote}
-                >
-                  {rec.conditionNote}
-                </span>
-              )}
-            </div>
-          </div>
-          <Copy
-            size={14}
-            className={`shrink-0 ${already ? "text-slate-300" : "text-slate-300 group-hover:text-primary-600"}`}
-          />
-        </div>
-      </button>
+      <tr key={rec.id} className="transition-colors hover:bg-[#f7f9fc]">
+        <td className="p-2 text-[11px] font-semibold text-[#6b7a8c] border-b-[#f1f4f9]" data-label="م">{idx}</td>
+        <td className="p-2 text-[11.5px] font-bold text-[#0d2b4e] border-b-[#f1f4f9]" data-label="كود المعدة">{rec.equipment.code}</td>
+        <td className="p-2 text-[11px] text-[#4a5a6d] border-b-[#f1f4f9]" data-label="الصلاحية">
+          <span
+            className={cn(
+              "shrink-0 text-[10px] font-bold rounded-full px-2 py-0.5 border",
+              rec.condition === "GOOD"
+                ? "border-[#0f7a54] bg-[#0f7a54]/10 text-[#0f7a54]"
+                : rec.condition === "BROKEN"
+                  ? "border-[#e11d48] bg-[#e11d48]/10 text-[#e11d48]"
+                  : "border-[#ca8a04] bg-[#ca8a04]/10 text-[#ca8a04]"
+            )}
+          >
+            {CONDITION_LABELS[rec.condition as "GOOD" | "BROKEN" | "STOPPED"] ?? rec.condition ?? "—"}
+          </span>
+        </td>
+        <td className="p-2 text-right text-[11.5px] text-[#16202b] font-mono tabular-nums border-b-[#f1f4f9]" data-label="عداد الساعات">{rec.endMeter != null ? rec.endMeter.toLocaleString() : "—"}</td>
+        <td className="p-2 text-right text-[11.5px] text-[#16202b] font-mono tabular-nums border-b-[#f1f4f9]" data-label="ساعات التشغيل">{rec.operatingHours != null ? rec.operatingHours.toLocaleString() : "—"}</td>
+        <td className="p-2 text-[11.5px] text-[#16202b] border-b-[#f1f4f9]" data-label="السائق">{rec.equipment.name}</td>
+        <td className="p-2 text-right text-[11.5px] text-[#16202b] font-mono tabular-nums border-b-[#f1f4f9]" data-label="الديزل (لتر)">{rec.diesel != null ? rec.diesel.toLocaleString() : "—"}</td>
+        <td className="p-2 text-[11.5px] text-[#16202b] border-b-[#f1f4f9]" data-label="ملاحظات">{rec.notes ?? "—"}</td>
+        <td className="p-2 border-b-[#f1f4f9]" data-label="إجراء">
+          <button
+            type="button"
+            onClick={action}
+            className="flex items-center justify-center w-full bg-white border border-[#dbe2ec] text-[#43536a] font-semibold text-[11px] rounded-lg px-3 py-1 hover:bg-[#f7f9fc] transition-colors"
+          >
+            حفظ
+          </button>
+        </td>
+      </tr>
     );
   };
 
-  const pendingContent = recordsLoading ? (
-    <div className="p-6 text-center text-slate-400 text-sm">جاري التحميل...</div>
-  ) : records.length === 0 ? (
-    <div className="p-6 text-center text-slate-400 text-sm">
-      لا توجد سجلات مسجلة قبل هذا التاريخ
-    </div>
-  ) : (
-    records.map(renderPendingItem)
-  );
-
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-800">السراكي اليومية — DAY</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            تسجيل ساعات التشغيل والعدادات والديزل والإنتاجية لكل معدة
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center gap-2">
-            <label className="text-[13px] font-semibold text-slate-600" htmlFor="day-project-filter">
-              المشروع
-            </label>
-            <select
-              id="day-project-filter"
-              value={projectFilter}
-              onChange={(e) => setProjectFilter(e.target.value)}
-              className="text-sm outline-none bg-transparent max-w-[170px]"
-            >
-              <option value="">كل المشاريع</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center gap-2">
-            <label className="text-[13px] font-semibold text-slate-600" htmlFor="day-sector-filter">
-              القطاع
-            </label>
-            <select
-              id="day-sector-filter"
-              value={sectorFilter}
-              onChange={(e) => setSectorFilter(e.target.value)}
-              className="text-sm outline-none bg-transparent max-w-[170px]"
-            >
-              <option value="">كل القطاعات</option>
-              {sectors.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="bg-white border border-slate-300 rounded-lg px-3 py-2 flex items-center gap-2">
-            <label className="text-[13px] font-semibold text-slate-600">التاريخ</label>
+    <div className="hours-page min-h-screen bg-[#f4f6fa] p-2 md:p-4 space-y-3">
+      {/* Header */}
+      <div className="page-header">
+        <h1 className="text-[17px] font-extrabold text-[#0d2b4e]">تسجيل الساعات</h1>
+        <p className="text-[11.5px] text-[#6b7a8c] mt-1">سجّل ساعات تشغيل اليوم لكل معدة، والحفظ بينزل البيانات في تاب السجل</p>
+      </div>
+
+      <div className="card">
+        {/* Toolbar */}
+        <div className="toolbar">
+          <div className="field">
+            <label htmlFor="entryDate">التاريخ</label>
             <input
+              id="entryDate"
               type="date"
               value={date}
               max={todayLocal()}
@@ -716,385 +631,390 @@ export default function DayPage() {
                 resetForm();
               }}
               dir="ltr"
-              className="text-sm outline-none"
+              className="w-full rounded-lg border border-[#dbe2ec] px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus-[#1668b3] focus:border-[#1668b3]"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="entryProject">الموقع</label>
+            <select
+              id="entryProject"
+              value={projectFilter}
+              onChange={(e) => setProjectFilter(e.target.value)}
+              className="w-full rounded-lg border border-[#dbe2ec] px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus-[#1668b3] focus:border-[#1668b3]"
+            >
+              <option value="">كل المشاريع</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="field grow">
+            <label htmlFor="entrySearch">بحث</label>
+            <input
+              id="entrySearch"
+              value={form.code}
+              onChange={(e) => setField("code", e.target.value)}
+              placeholder="كود المعدة أو اسم السائق"
+              dir="ltr"
+              className="w-full rounded-lg border border-[#dbe2ec] px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus-[#1668b3] focus:border-[#1668b3]"
             />
           </div>
           <button
-            onClick={() => {
-              setStopNote("");
-              setStopOpen(true);
-            }}
-            className="flex items-center gap-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors"
+            type="button"
+            onClick={handleSave}
+            disabled={saving || !form.equipmentId}
+            className="flex items-center justify-center gap-2 bg-[#1668b3] text-white font-semibold text-[11px] rounded-lg px-4 py-2 shadow-[0_4px_10px_rgba(22,104,179,.28)] hover:bg-[#155ea0] disabled:opacity-60 transition-colors"
           >
-            <CalendarOff size={15} />
-            اليوم متوقف
-          </button>
-          <button
-            onClick={resetForm}
-            className="flex items-center gap-1.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors"
-          >
-            <FilePlus2 size={15} />
-            سجل جديد
+            {saving ? <Loader2 size={14} className="animate-spin" /> : null} حفظ البيانات
           </button>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-        <form onSubmit={handleSave} className="lg:col-span-2 bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="relative">
-              <label className={labelCls}>
-                كود المعدة <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  value={form.code}
-                  onChange={(e) => setField("code", e.target.value)}
-                  onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
-                  dir="ltr"
-                  placeholder="اكتب الكود أو اسم المعدة..."
-                  className={cn(inputCls, "pr-9", err("equipmentId") && "border-red-400")}
-                />
-                <Search
-                  size={15}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
-                {lookupLoading && (
-                  <Loader2
-                    size={15}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 animate-spin text-primary-600"
-                    style={{ left: "auto", right: "0.6rem" }}
-                  />
-                )}
-              </div>
-
-              {form.equipmentId && (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  وضع التتبع: <b>{TRACKING_MODE_LABELS[form.trackingMode]}</b>
-                </p>
-              )}
-
-              {showSuggestions && suggestions.length > 0 && (
-                <div className="absolute z-20 mt-1 w-full bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-auto">
-                  {suggestions.map((eq) => (
-                    <button
-                      type="button"
-                      key={eq.id}
-                      onClick={() => selectEquipment(eq)}
-                      className="w-full text-right px-3 py-2.5 hover:bg-primary-50 border-b border-slate-100 last:border-0 transition-colors"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-slate-800 text-sm">{eq.name}</span>
-                        <span dir="ltr" className="font-mono text-xs text-primary-700 bg-primary-50 rounded px-1.5 py-0.5">
-                          {eq.code}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {eq.project?.name || "بدون مشروع"}
-                        {eq.sector ? ` — ${eq.sector.name}` : ""}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {showCreate && !form.equipmentId && form.code.trim().length >= 2 && (
-                <div className="mt-2 bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2">
-                  <div className="text-[13px] font-semibold text-amber-800">
-                    المعدة غير مسجلة — تسجيلها الآن؟
-                  </div>
-                  <input
-                    value={newEqName}
-                    onChange={(e) => setNewEqName(e.target.value)}
-                    placeholder="اسم المعدة"
-                    className={inputCls}
-                  />
-                  <select
-                    value={newEqProject}
-                    onChange={(e) => setNewEqProject(e.target.value)}
-                    className={inputCls}
-                  >
-                    <option value="">بدون مشروع (يُحدد لاحقًا)</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={handleCreateEquipment}
-                    disabled={creatingEq}
-                    className="w-full flex items-center justify-center gap-1.5 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-[13px] font-semibold rounded-lg py-2"
-                  >
-                    {creatingEq ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
-                    تسجيل المعدة
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div>
-              <label className={labelCls}>المشروع</label>
-              <input
-                value={form.projectName}
-                readOnly
-                placeholder="يُملأ تلقائيًا"
-                className={cn(inputCls, "bg-slate-50 text-slate-600")}
-              />
-            </div>
-
-            <div>
-              <label className={labelCls}>القطاع</label>
-              <input
-                value={form.sectorName}
-                readOnly
-                placeholder="يُملأ تلقائيًا"
-                className={cn(inputCls, "bg-slate-50 text-slate-600")}
-              />
-            </div>
-
-            <div>
-              <label className={labelCls}>الصلاحية</label>
-              <select
-                value={form.condition}
-                onChange={(e) =>
-                  setField("condition", e.target.value as FormState["condition"])
-                }
-                className={inputCls}
-              >
-                <option value="">— اختر —</option>
-                <option value="GOOD">صالح</option>
-                <option value="BROKEN">عاطل</option>
-                <option value="STOPPED">متوقف</option>
-              </select>
-              {!form.id && lastCondition && (
-                <p className="text-[11px] text-slate-500 mt-1">
-                  مُلءة تلقائيًا من آخر سجل بتاريخ{" "}
-                  <bdi dir="ltr" className="font-mono">{lastCondition.date}</bdi>
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            {trackingModeAppliesHours(form.trackingMode) ? (
-              <>
-                <div>
-                  <label className={labelCls}>نهاية العداد</label>
-                  <input
-                    type="number"
-                    step="any"
-                    dir="ltr"
-                    value={form.endMeter}
-                    onChange={(e) => onEndMeterChange(e.target.value)}
-                    placeholder="0"
-                    className={cn(
-                      inputCls,
-                      (err("endMeter") || isNegative) && "border-red-400 focus:ring-red-400 focus:border-red-400"
-                    )}
-                  />
-                  {err("endMeter") && <p className="text-xs text-red-600 mt-1">{err("endMeter")}</p>}
-                  {!err("endMeter") && baseline && (
-                    <p className="text-xs text-slate-500 mt-1">
-                      {baselineLoading ? (
-                        "جاري جلب العداد السابق..."
-                      ) : (
-                        <>
-                          العداد السابق: <bdi className="font-semibold">{baseline.meter}</bdi> بتاريخ{" "}
-                          <bdi dir="ltr" className="font-mono">{baseline.date}</bdi>
-                        </>
-                      )}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className={labelCls}>ساعات التشغيل</label>
-                  <input
-                    type="number"
-                    step="any"
-                    dir="ltr"
-                    value={form.operatingHours}
-                    onChange={(e) => onHoursChange(e.target.value)}
-                    placeholder="0"
-                    className={cn(
-                      inputCls,
-                      (err("operatingHours") || isNegative) && "border-red-400 focus:ring-red-400 focus:border-red-400"
-                    )}
-                  />
-                  {err("operatingHours") && (
-                    <p className="text-xs text-red-600 mt-1">{err("operatingHours")}</p>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="md:col-span-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-[13px] text-sky-800">
-                هذه المعدة تتبع الكيلومترات فقط — لا تُدخل عدادات الساعات هنا. قراءات الكيلومترات
-                تُسجَّل من أوامر الصيانة.
-              </div>
-            )}
-            <div>
-              <label className={labelCls}>الديزل (لتر)</label>
-              <input
-                type="number"
-                step="any"
-                dir="ltr"
-                value={form.diesel}
-                onChange={(e) => setField("diesel", e.target.value)}
-                placeholder="0"
-                className={cn(inputCls, err("diesel") && "border-red-400")}
-              />
-              {err("diesel") && <p className="text-xs text-red-600 mt-1">{err("diesel")}</p>}
-            </div>
-          </div>
-
-          {isNegative && (
-            <div className="bg-red-50 border border-red-300 rounded-lg px-4 py-2.5 flex items-start gap-2">
-              <span className="text-red-600 text-sm font-bold shrink-0">⚠️ تنبيه</span>
-              <span className="text-red-700 text-[13px]">
-                العداد المُدخل <bdi className="font-mono">{meterNum}</bdi> أقل من آخر قراءة مسجلة{" "}
-                <bdi className="font-mono">{baseline?.meter}</bdi> — ساعات العمل بالسالب (
-                <bdi className="font-mono">{form.operatingHours}</bdi>) ولا يمكن الحفظ.
-                {baseline && (
-                  <>
-                    {" "}أدخل عدادًا لا يقل عن{" "}
-                    <bdi className="font-mono font-bold">{baseline.meter}</bdi>
-                  </>
-                )}
-              </span>
-            </div>
-          )}
-
-          {!isNegative && form.equipmentId && !baseline && !baselineLoading && (
-            <div className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-2 text-[13px] text-slate-500">
-              لا يوجد عداد سابق مسجل لهذه المعدة قبل هذا التاريخ — أدخل العداد يدويًا.
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className={labelCls}>نوع الإنتاجية</label>
-              <input
-                value={form.productivityType}
-                onChange={(e) => setField("productivityType", e.target.value)}
-                list="productivity-type-options"
-                placeholder="مثال: رحلات / م3 / طن أسفلت"
-                className={cn(inputCls, err("productivityType") && "border-red-400")}
-              />
-              <datalist id="productivity-type-options">
-                {typeOptions.map((t) => (
-                  <option key={t} value={t} />
-                ))}
-              </datalist>
-              {err("productivityType") && <p className="text-xs text-red-600 mt-1">{err("productivityType")}</p>}
-            </div>
-            <div>
-              <label className={labelCls}>عدد الإنتاجية</label>
-              <input
-                type="number"
-                step="any"
-                dir="ltr"
-                value={form.productivityCount}
-                onChange={(e) => setField("productivityCount", e.target.value)}
-                placeholder="0"
-                className={cn(inputCls, err("productivityCount") && "border-red-400")}
-              />
-              {err("productivityCount") && <p className="text-xs text-red-600 mt-1">{err("productivityCount")}</p>}
-            </div>
-            <div>
-              <label className={labelCls}>ملاحظات</label>
-              <input
-                value={form.notes}
-                onChange={(e) => setField("notes", e.target.value)}
-                placeholder="أي ملاحظات..."
-                className={inputCls}
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 pt-1">
-            <button
-              type="submit"
-              disabled={saving}
-              className="flex items-center gap-2 bg-primary-700 hover:bg-primary-800 disabled:opacity-60 text-white font-semibold rounded-lg px-6 py-2.5 text-sm transition-colors"
-            >
-              {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-              {form.id ? "تحديث السجل" : "حفظ في قاعدة البيانات"}
-            </button>
-            {form.id && (
-              <span className="text-xs text-slate-500">
-                تعديل السجل رقم <bdi className="font-mono">#{form.id}</bdi>
-              </span>
-            )}
-          </div>
-        </form>
-
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-700">بيانات معدات اليوم اللي قبله</h2>
-            <span className="text-xs text-slate-400">
-              {recordsDate ? formatDate(recordsDate) : "—"}
+        {/* Summary bar */}
+        {!recordsLoading && (
+          <div className="summary-bar">
+            <span className="text-[11px] text-[#6b7a8c]">
+              معدة لم تُسجّل بعد: <b className="text-[#0d2b4e]">{pending.length}</b>
+            </span>
+            <span className="text-[11px] text-[#6b7a8c]">
+              آخر قراءة مسجلة: <b className="text-[#0d2b4e]">{prevDayLabel}</b>
+            </span>
+            <span className="text-[11px] text-[#6b7a8c]">
+              مسجّل اليوم: <b className="text-emerald-700">{records.length - pending.length}</b> من {records.length}
             </span>
           </div>
+        )}
 
-          {!recordsLoading && pending.length > 0 && (
-            <div className="mx-4 mt-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-[13px] text-amber-900 flex items-start gap-2">
-              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
-              <span>
-                <b>{pending.length}</b> معدة لم تُسجَّل في{" "}
-                <b>{formatDate(date)}</b> — آخر قراءة لها مسجلة في {prevDayLabel}:{" "}
-                <span dir="ltr" className="font-mono">
-                  {pending
-                    .slice(0, 8)
-                    .map((r) => r.equipment.code)
-                    .join("، ")}
-                  {pending.length > 8 ? " …" : ""}
+        {/* Entry Form */}
+        <div className="entry-form">
+          <h3 className="form-title">تسجيل معدة</h3>
+          <form onSubmit={handleSave} className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="relative">
+                <label className={labelCls}>
+                  كود المعدة <span className="text-[#e11d48]">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    value={form.code}
+                    onChange={(e) => setField("code", e.target.value)}
+                    onFocus={() => suggestions.length > 0 && setShowSuggestions(true)}
+                    dir="ltr"
+                    placeholder="اكتب الكود أو اسم المعدة..."
+                    className={cn(inputCls, "pr-10", err("equipmentId") && "border-[#e11d48]")}
+                  />
+                  <Search
+                    size={14}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6b7a8c]"
+                  />
+                  {lookupLoading && (
+                    <Loader2
+                      size={14}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin text-[#1668b3]"
+                    />
+                  )}
+                </div>
+
+                {form.equipmentId && (
+                  <p className="text-[11px] text-[#6b7a8c] mt-1">
+                    وضع التتبع: <b className="text-[#0d2b4e]">{TRACKING_MODE_LABELS[form.trackingMode]}</b>
+                  </p>
+                )}
+
+                {showSuggestions && suggestions.length > 0 && (
+                  <div className="absolute z-20 mt-1 w-full bg-white border border-[#e4e9f1] rounded-lg shadow-lg max-h-60 overflow-auto">
+                    {suggestions.map((eq) => (
+                      <button
+                        type="button"
+                        key={eq.id}
+                        onClick={() => selectEquipment(eq)}
+                        className="w-full text-right px-3 py-2.5 hover:bg-[#eff6ff] border-b border-[#f1f4f9] last:border-0 transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#0d2b4e] text-sm">{eq.name}</span>
+                          <span dir="ltr" className="font-mono text-xs text-[#1668b3] bg-[#eff6ff] rounded px-1.5 py-0.5">
+                            {eq.code}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[#6b7a8c] mt-0.5">
+                          {eq.project?.name || "بدون مشروع"}
+                          {eq.sector ? ` — ${eq.sector.name}` : ""}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {showCreate && !form.equipmentId && form.code.trim().length >= 2 && (
+                  <div className="mt-2 bg-[#fdf6f1] border border-[#fde6d4] rounded-lg p-3 space-y-2">
+                    <div className="text-[13px] font-semibold text-[#9a3412]">المعدة غير مسجلة — تسجيلها الآن؟</div>
+                    <input
+                      value={newEqName}
+                      onChange={(e) => setNewEqName(e.target.value)}
+                      placeholder="اسم المعدة"
+                      className={inputCls}
+                    />
+                    <select
+                      value={newEqProject}
+                      onChange={(e) => setNewEqProject(e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="">بدون مشروع (يُحدد لاحقًا)</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleCreateEquipment}
+                      disabled={creatingEq}
+                      className="w-full flex items-center justify-center gap-1.5 bg-[#1668b3] hover:bg-[#155ea0] disabled:opacity-60 text-white font-semibold text-[13px] rounded-lg py-2 transition-colors"
+                    >
+                      {creatingEq ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
+                      تسجيل المعدة
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className={labelCls}>المشروع</label>
+                <input
+                  value={form.projectName}
+                  readOnly
+                  placeholder="يُملأ تلقائيًا"
+                  className={cn(inputCls, "bg-[#f7f9fc] text-[#6b7a8c]")}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>القطاع</label>
+                <input
+                  value={form.sectorName}
+                  readOnly
+                  placeholder="يُملأ تلقائيًا"
+                  className={cn(inputCls, "bg-[#f7f9fc] text-[#6b7a8c]")}
+                />
+              </div>
+
+              <div>
+                <label className={labelCls}>الصلاحية</label>
+                <select
+                  value={form.condition}
+                  onChange={(e) => setField("condition", e.target.value as FormState["condition"])}
+                  className={inputCls}
+                >
+                  <option value="">— اختر —</option>
+                  <option value="GOOD">صالح</option>
+                  <option value="BROKEN">عاطل</option>
+                  <option value="STOPPED">متوقف</option>
+                </select>
+                {!form.id && lastCondition && (
+                  <p className="text-[11px] text-[#6b7a8c] mt-1">
+                    مُلءة تلقائيًا من آخر سجل بتاريخ <bdi dir="ltr" className="font-mono">{lastCondition.date}</bdi>
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {trackingModeAppliesHours(form.trackingMode) ? (
+                <>
+                  <div>
+                    <label className={labelCls}>نهاية العداد</label>
+                    <input
+                      type="number"
+                      step="any"
+                      dir="ltr"
+                      value={form.endMeter}
+                      onChange={(e) => onEndMeterChange(e.target.value)}
+                      placeholder="0"
+                      className={cn(
+                        inputCls,
+                        (err("endMeter") || isNegative) && "border-[#e11d48] focus:ring-[#e11d48] focus:border-[#e11d48]"
+                      )}
+                    />
+                    {err("endMeter") && <p className="text-xs text-[#e11d48] mt-1">{err("endMeter")}</p>}
+                    {!err("endMeter") && baseline && (
+                      <p className="text-[11px] text-[#6b7a8c] mt-1">
+                        {baselineLoading ? (
+                          "جاري جلب العداد السابق..."
+                        ) : (
+                          <>
+                            العداد السابق: <bdi className="font-semibold">{baseline.meter}</bdi> بتاريخ{" "}
+                            <bdi dir="ltr" className="font-mono">{baseline.date}</bdi>
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className={labelCls}>ساعات التشغيل</label>
+                    <input
+                      type="number"
+                      step="any"
+                      dir="ltr"
+                      value={form.operatingHours}
+                      onChange={(e) => onHoursChange(e.target.value)}
+                      placeholder="0"
+                      className={cn(
+                        inputCls,
+                        (err("operatingHours") || isNegative) && "border-[#e11d48] focus:ring-[#e11d48] focus:border-[#e11d48]"
+                      )}
+                    />
+                    {err("operatingHours") && <p className="text-xs text-[#e11d48] mt-1">{err("operatingHours")}</p>}
+                  </div>
+                </>
+              ) : (
+                <div className="md:col-span-3 rounded-lg border border-[#bae6fd] bg-[#eff6ff] px-4 py-2.5 text-[13px] text-[#0d2b4e]">
+                  هذه المعدة تتبع الكيلومترات فقط — لا تُدخل عدادات الساعات هنا. قراءات الكيلومترات تُسجَّل من أوامر الصيانة.
+                </div>
+              )}
+              <div>
+                <label className={labelCls}>الديزل (لتر)</label>
+                <input
+                  type="number"
+                  step="any"
+                  dir="ltr"
+                  value={form.diesel}
+                  onChange={(e) => setField("diesel", e.target.value)}
+                  placeholder="0"
+                  className={cn(inputCls, err("diesel") && "border-[#e11d48]")}
+                />
+                {err("diesel") && <p className="text-xs text-[#e11d48] mt-1">{err("diesel")}</p>}
+              </div>
+            </div>
+
+            {isNegative && (
+              <div className="bg-[#fef2f2] border border-[#fecaca] rounded-lg px-4 py-2.5 flex items-start gap-2">
+                <span className="text-[#e11d48] text-sm font-bold shrink-0">⚠️ تنبيه</span>
+                <span className="text-[#e11d48] text-[13px]">
+                  العداد المُدخل <bdi className="font-mono">{meterNum}</bdi> أقل من آخر قراءة مسجلة{" "}
+                  <bdi className="font-mono">{baseline?.meter}</bdi> — ساعات العمل بالسالب (
+                  <bdi className="font-mono">{form.operatingHours}</bdi>) ولا يمكن الحفظ.
+                  {baseline && (
+                    <>
+                      {" "}أدخل عدادًا لا يقل عن{" "}
+                      <bdi className="font-mono font-bold">{baseline.meter}</bdi>
+                    </>
+                  )}
                 </span>
-              </span>
-            </div>
-          )}
-
-          {!recordsLoading && records.length > 0 && pending.length === 0 && (
-            <div className="mx-4 mt-3 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-[13px] font-semibold text-emerald-800 flex items-center gap-2">
-              <CheckCircle2 size={16} className="shrink-0" />
-              كل معدات {prevDayLabel} تم تسجيلها في {formatDate(date)}
-            </div>
-          )}
-
-          <div className="max-h-[540px] overflow-y-auto">
-            {pendingContent}
-          </div>
-
-          <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-xs text-slate-500 rounded-b-xl">
-            {recordsLoading ? (
-              "جاري الحساب..."
-            ) : (
-              <>
-                مسجّل اليوم <b className="text-emerald-700">{records.length - pending.length}</b> — متبقّي{" "}
-                <b className="text-amber-700">{pending.length}</b> من {records.length} — اضغط على أي معدة لنسخ
-                بياناتها أو تعديلها إن كانت مسجلة اليوم
-              </>
+              </div>
             )}
+
+            {!isNegative && form.equipmentId && !baseline && !baselineLoading && (
+              <div className="bg-[#f7f9fc] border border-[#e4e9f1] rounded-lg px-4 py-2 text-[13px] text-[#6b7a8c]">
+                لا يوجد عداد سابق مسجل لهذه المعدة قبل هذا التاريخ — أدخل العداد يدويًا.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className={labelCls}>نوع الإنتاجية</label>
+                <input
+                  value={form.productivityType}
+                  onChange={(e) => setField("productivityType", e.target.value)}
+                  list="productivity-type-options"
+                  placeholder="مثال: رحلات / م3 / طن أسفلت"
+                  className={cn(inputCls, err("productivityType") && "border-[#e11d48]")}
+                />
+                <datalist id="productivity-type-options">
+                  {typeOptions.map((t) => (
+                    <option key={t} value={t} />
+                  ))}
+                </datalist>
+                {err("productivityType") && <p className="text-xs text-[#e11d48] mt-1">{err("productivityType")}</p>}
+              </div>
+              <div>
+                <label className={labelCls}>عدد الإنتاجية</label>
+                <input
+                  type="number"
+                  step="any"
+                  dir="ltr"
+                  value={form.productivityCount}
+                  onChange={(e) => setField("productivityCount", e.target.value)}
+                  placeholder="0"
+                  className={cn(inputCls, err("productivityCount") && "border-[#e11d48]")}
+                />
+                {err("productivityCount") && <p className="text-xs text-[#e11d48] mt-1">{err("productivityCount")}</p>}
+              </div>
+              <div>
+                <label className={labelCls}>ملاحظات</label>
+                <input
+                  value={form.notes}
+                  onChange={(e) => setField("notes", e.target.value)}
+                  placeholder="أي ملاحظات..."
+                  className={inputCls}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex items-center gap-2 bg-[#1668b3] text-white font-semibold text-sm rounded-lg px-6 py-2.5 shadow-[0_4px_10px_rgba(22,104,179,.28)] hover:bg-[#155ea0] disabled:opacity-60 transition-colors"
+              >
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                {form.id ? "تحديث السجل" : "حفظ في قاعدة البيانات"}
+              </button>
+              {form.id && (
+                <span className="text-[11px] text-[#6b7a8c]">
+                  تعديل السجل رقم <bdi className="font-mono">#{form.id}</bdi>
+                </span>
+              )}
+            </div>
+          </form>
+        </div>
+
+        {/* Pending Table */}
+        <div className="mt-4">
+          <div className="table-wrap">
+            <table className="entry-table w-full border-collapse">
+              <thead>
+                <tr>
+                  <th style={{ width: "38px" }} className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">م</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">كود المعدة</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">الصلاحية</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">عداد الساعات</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">ساعات التشغيل</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">السائق</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">الديزل (لتر)</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">ملاحظات</th>
+                  <th className="p-2 text-right text-[10.5px] font-semibold text-[#4a5a6d] bg-[#f7f9fc] border-b-[#e4e9f1]">إجراء</th>
+                </tr>
+              </thead>
+              <tbody>
+                {!recordsLoading && pending.length > 0 ? pending.map(renderPendingItem) : null}
+              </tbody>
+            </table>
+          </div>
+          {!recordsLoading && records.length > 0 && pending.length === 0 && (
+            <div className="mini-note mt-2 border-t-[#f1f4f9] pt-2">
+              <CheckCircle2 size={14} className="shrink-0 text-[#0f7a54]" />
+              <span className="ml-1 text-[11px] font-semibold text-[#0f7a54]">كل معدات {prevDayLabel} تم تسجيلها في {formatDate(date)}</span>
+            </div>
+          )}
+          {!recordsLoading && records.length === 0 && (
+            <div className="mini-note mt-2 border-t-[#f1f4f9] pt-2 text-center">
+              <span className="text-[11px] text-[#6b7a8c]">لا توجد سجلات مسجلة قبل هذا التاريخ</span>
+            </div>
+          )}
+          <div className="mini-note mt-2 border-t-[#f1f4f9] pt-2 text-[10.5px] text-[#6b7a8c]">
+            التاريخ بيتحدث تلقائياً لتاريخ اليوم بعد كل حفظ. ساعات التشغيل تُضاف على العداد، وكل حفظ يُسجل في تاب سجل ساعات التشغيل فوراً.
           </div>
         </div>
       </div>
 
       {stopOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-          onClick={() => !stopping && setStopOpen(false)}
-        >
-          <div
-            className="bg-white rounded-xl shadow-xl w-full max-w-md p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-2 md:p-4" onClick={() => !stopping && setStopOpen(false)}>
+          <div className="bg-[#fcfdff] border border-[#e4e9f1] rounded-lg shadow-xl w-full max-w-md p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
-                  <CalendarOff size={18} className="text-red-600" />
+                <h3 className="text-base font-extrabold text-[#0d2b4e] flex items-center gap-2">
+                  <CalendarOff size={18} className="text-[#e11d48]" />
                   اليوم متوقف
                 </h3>
-                <p className="text-[13px] text-slate-500 mt-1">
+                <p className="text-[13px] text-[#6b7a8c] mt-1">
                   سيتم نسخ بيانات اليوم السابق ({prevDayLabel}) إلى{" "}
                   <b>{formatDate(date)}</b> وتسجيلها كمتوقفة — {pending.length} معدة.
                 </p>
@@ -1103,16 +1023,13 @@ export default function DayPage() {
                 type="button"
                 onClick={() => setStopOpen(false)}
                 disabled={stopping}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                className="p-1.5 rounded-lg text-[#6b7a8c] hover:text-[#0d2b4e] hover:bg-[#f7f9fc] disabled:opacity-50"
               >
                 <X size={16} />
               </button>
             </div>
-
             <div>
-              <label className={labelCls} htmlFor="stop-note">
-                الملحوظة
-              </label>
+              <label className={labelCls} htmlFor="stop-note">الملحوظة</label>
               <textarea
                 id="stop-note"
                 value={stopNote}
@@ -1123,13 +1040,12 @@ export default function DayPage() {
                 className={cn(inputCls, "resize-none")}
               />
             </div>
-
             <div className="flex items-center gap-2 justify-end">
               <button
                 type="button"
                 onClick={() => setStopOpen(false)}
                 disabled={stopping}
-                className="rounded-lg border border-slate-300 text-slate-600 px-4 py-2 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-60"
+                className="rounded-lg border border-[#dbe2ec] text-[#6b7a8c] px-4 py-2 text-[13px] font-semibold hover:bg-[#f7f9fc] disabled:opacity-60"
               >
                 إلغاء
               </button>
@@ -1137,7 +1053,7 @@ export default function DayPage() {
                 type="button"
                 onClick={handleStopDay}
                 disabled={stopping}
-                className="flex items-center gap-2 rounded-lg bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-[13px] font-semibold disabled:opacity-60"
+                className="flex items-center gap-2 rounded-lg bg-[#1668b3] hover:bg-[#155ea0] text-white px-4 py-2 text-[13px] font-semibold disabled:opacity-60"
               >
                 {stopping ? <Loader2 size={15} className="animate-spin" /> : <CalendarOff size={15} />}
                 تأكيد توقف اليوم
