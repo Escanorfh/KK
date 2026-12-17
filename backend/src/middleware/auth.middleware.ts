@@ -2,7 +2,7 @@ import { timingSafeEqual } from "crypto";
 import type { Request, Response, NextFunction } from "express";
 import type { Role } from "@prisma/client";
 import { verifyToken } from "../utils/jwt";
-import { scopeProjectIds } from "../utils/scope";
+import { scopeProjectIds, scopeSectorIds } from "../utils/scope";
 import prisma from "../config/prisma";
 
 function safeTokenEqual(presented: string, configured: string): boolean {
@@ -52,6 +52,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   req.user = payload;
   const userScope = await scopeProjectIds(payload);
   req.scope = userScope;
+  req.sectorScope = await scopeSectorIds(payload);
 
   // Phase B: المشروع النشط يُقرأ من الهيدر (X-Active-Project-Id) ويثبّت نطاق العمل.
   const rawActive = req.headers["x-active-project-id"];

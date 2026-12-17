@@ -124,3 +124,14 @@ export async function get(req: Request, res: Response, next: NextFunction) {
     next(err);
   }
 }
+
+export async function grid(req: Request, res: Response, next: NextFunction) {
+  try {
+    const query = (req as Request & {
+      validatedQuery: { date: string; projectId?: number; sectorId?: number };
+    }).validatedQuery;
+    res.json(await dailylogService.dayGrid({ ...query, scope: req.scope }));
+  } catch (err) {
+    next(err);
+  }
+}

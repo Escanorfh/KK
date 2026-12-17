@@ -94,6 +94,7 @@ model User {
   repairOrderEvents   RepairOrderEvent[]
   needRequestsCreated NeedRequest[]
   projects            UserProject[]
+  sectors             UserSector[]
   oilConsumptions     OilConsumption[]
   reviewSubmitted     ReviewRequest[] @relation("ReviewSubmitted")
   reviewReviewed      ReviewRequest[] @relation("ReviewReviewed")
@@ -183,6 +184,18 @@ model UserProject {
   @@schema("core")
 }
 
+/// صلاحية مستقلة للقطاع — لا تُشتق تلقائيًا من صلاحية المشروع
+model UserSector {
+  userId   Int
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sectorId Int
+  sector   Sector  @relation(fields: [sectorId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([userId, sectorId])
+  @@schema("core")
+}
+
 model ProjectSector {
   id             Int      @id @default(autoincrement())
   projectId      Int
@@ -215,6 +228,7 @@ model Sector {
   managersRoomTitle String?
 
   projectSectors ProjectSector[]
+  userSectors    UserSector[]
   equipment      Equipment[]
   faults         Fault[]
   repairOrders   RepairOrder[]

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Loader2, FolderKanban, RefreshCw, WifiOff } from "lucide-react";
+import { Loader2, FolderKanban, RefreshCw, WifiOff, MapPin } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { getApiError } from "@/lib/api";
 import toast from "react-hot-toast";
@@ -19,6 +20,9 @@ export default function ProjectSelectionPage() {
     projectsSource,
     refreshProjects,
     selectProject,
+    availableSectors,
+    activeSectorId,
+    selectSector,
   } = useAuth();
   const navigate = useNavigate();
   const [submittingId, setSubmittingId] = useState<number | null>(null);
@@ -83,7 +87,7 @@ export default function ProjectSelectionPage() {
                 إعادة المحاولة
               </button>
             </div>
-          ) : availableProjects.length === 0 ? (
+          ) : availableProjects.length === 0 && availableSectors.length === 0 ? (
             <div className="py-10 text-center">
               <p className="text-slate-700 text-sm font-semibold mb-1">لا توجد مشاريع مربوطة بحسابك.</p>
               <p className="text-slate-500 text-xs mb-5">تواصل مع الإدارة لربط مشروع بحسابك.</p>
@@ -124,6 +128,42 @@ export default function ProjectSelectionPage() {
                 ))}
               </div>
             </>
+          )}
+
+          {availableSectors.length > 0 && (
+            <div className="mt-6 pt-6 border-t border-slate-200">
+              <h3 className="text-base font-bold text-slate-800 mb-1">اختر القطاع</h3>
+              <p className="text-xs text-slate-500 mb-4">
+                صلاحية القطاع مستقلة عن المشاريع — تظهر لك مواقعه في كل المشاريع المرتبطة به، دون معدات المشاريع الأخرى.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {availableSectors.map((s) => (
+                  <button
+                    key={s.id}
+                    onClick={() => {
+                      selectSector(s.id);
+                      navigate("/dashboard");
+                    }}
+                    className={cn(
+                      "text-start rounded-xl border px-5 py-4 transition-all hover:shadow-lg",
+                      activeSectorId === s.id
+                        ? "border-emerald-500 bg-emerald-50"
+                        : "border-slate-200 bg-white hover:border-emerald-500"
+                    )}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                        <MapPin size={20} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-800 truncate">{s.name}</div>
+                        <div className="text-[11px] font-semibold text-emerald-700">قطاع</div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           <div className="mt-8 pt-6 border-t border-slate-100">

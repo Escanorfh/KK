@@ -663,6 +663,183 @@ export async function listAll(params: Omit<ListParams, "page" | "pageSize">) {
   return { data, total };
 }
 
+export interface DayGridParams {
+  date: string;
+  projectId?: number;
+  sectorId?: number;
+  scope?: number[] | null;
+}
+
+type MeterSource = { date: Date; meter: number | null };
+export type MeterBaseline = { date: Date; meter: number; source: "LOG" | "RESET" };
+
+/**
+ * أساس العداد لليوم المختار: أحدث قراءة قبل اليوم من سجل يومي أو من تصفير عداد.
+ * دالة نقية عشان تتختبر بدون قاعدة بيانات.
+ */
+export function pickMeterBaseline(
+  prevLog: MeterSource | null,
+  reset: MeterSource | null,
+): MeterBaseline | null {
+  const candidates: MeterBaseline[] = [];
+  if (prevLog && prevLog.meter != null) {
+    candidates.push({ date: prevLog.date, meter: prevLog.meter, source: "LOG" });
+  }
+  if (reset && reset.meter != null) {
+    candidates.push({ date: reset.date, meter: reset.meter, source: "RESET" });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.date.getTime() - a.date.getTime());
+  return candidates[0];
+}
+
+/**
+ * شبكة إدخال صفحة اليوم:
+ * صفوف الشبكة = معدات "آخر يوم مسجّل قبل التاريخ المختار" (بنفس فلتر المشروع/القطاع
+ * المخزّن على السجل وقت التسجيل)، مضاف إليها أي معدات لها سجل في التاريخ المختار نفسه.
+ * ده مقصود عشان مشكلة نقل المعدات بين المشاريع: المعدة اللي اتنقلت لمشروع تاني تفضل
+ * ظاهرة في شيت المشروع اللي كانت مسجّلة فيه، والفلتر ما يعتمدش على الإسناد الحالي.
+ * لكل معدة نجيب سجل اليوم + آخر سجل سابق، في عدد ثابت من الاستعلامات (بدون طلب لكل معدة).
+ * قراءة فقط، ونفس نطاق المشاريع المستخدم في باقي صفحات اليوم.
+ */
+export async function dayGrid({ date, projectId, sectorId, scope }: DayGridParams) {
+  const day = toDate(date);
+
+  // نفس شروط buildWhere في السجلات: المشروع/القطاع من لقطة السجل نفسه مش من المعدة الحالية
+  const baseAnd: Prisma.DailyLogWhereInput[] = [];
+  if (projectId) baseAnd.push({ projectId });
+  if (sectorId) baseAnd.push({ sectorId });
+  const own = scopeOr(scope);
+  if (own) baseAnd.push({ equipment: { OR: own } });
+  const baseWhere: Prisma.DailyLogWhereInput = baseAnd.length ? { AND: baseAnd } : {};
+
+  // آخر يوم مسجّل قبل التاريخ المختار (ضمن الفلتر والنطاق) هو مصدر صفوف الشبكة
+  const lastLog = await prisma.dailyLog.findFirst({
+    where: { AND: [baseWhere, { date: { lt: day } }] },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
+    select: { date: true },
+  });
+  const lastLogDate = lastLog?.date ?? null;
+
+  const [todayLogs, lastDayLogs] = await Promise.all([
+    prisma.dailyLog.findMany({ where: { AND: [baseWhere, { date: day }] } }),
+    lastLogDate
+      ? prisma.dailyLog.findMany({ where: { AND: [baseWhere, { date: lastLogDate }] } })
+      : Promise.resolve([]),
+  ]);
+
+  // معرّفات الصفوف: معدات آخر يوم مسجّل + أي معدة اتسجلت في اليوم المختار
+  const rowIds = new Set<number>();
+  for (const log of lastDayLogs) rowIds.add(log.equipmentId);
+  for (const log of todayLogs) rowIds.add(log.equipmentId);
+
+  if (rowIds.size === 0) {
+    return {
+      date,
+      lastLogDate: lastLogDate ? isoDay(lastLogDate) : (null as string | null),
+      total: 0,
+      recordedToday: 0,
+      entries: [],
+    };
+  }
+
+  const ids = [...rowIds];
+  const equipment = await prisma.equipment.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      trackingMode: true,
+      projectId: true,
+      sectorId: true,
+      project: { select: { id: true, code: true, name: true } },
+      sector: { select: { id: true, name: true } },
+    },
+    orderBy: { code: "asc" },
+  });
+
+  if (equipment.length === 0) {
+    return {
+      date,
+      lastLogDate: lastLogDate ? isoDay(lastLogDate) : (null as string | null),
+      total: 0,
+      recordedToday: 0,
+      entries: [],
+    };
+  }
+
+  const eqIds = equipment.map((e) => e.id);
+
+  // lastLogDate كان آخر سجل قبل اليوم؛ groupBy هنا بيلتقط أحدث سجل سابق لكل معدة
+  const maxDates = await prisma.dailyLog.groupBy({
+    by: ["equipmentId"],
+    where: { equipmentId: { in: eqIds }, date: { lt: day } },
+    _max: { date: true },
+  });
+
+  const prevPairs = maxDates
+    .filter((r) => r._max.date != null)
+    .map((r) => ({ equipmentId: r.equipmentId, date: r._max.date as Date }));
+
+  const prevLogs = prevPairs.length
+    ? await prisma.dailyLog.findMany({
+        where: { OR: prevPairs },
+        select: {
+          id: true,
+          date: true,
+          equipmentId: true,
+          endMeter: true,
+          operatingHours: true,
+          diesel: true,
+          productivityType: true,
+          productivityCount: true,
+          condition: true,
+          conditionNote: true,
+          notes: true,
+        },
+      })
+    : [];
+
+  // تصفير العدادات ممكن يكون أحدث من آخر سجل — لازم يبقى أساس العداد
+  const resets = await prisma.meterReset.findMany({
+    where: { equipmentId: { in: eqIds }, hours: { not: null }, date: { lt: day } },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
+    select: { equipmentId: true, date: true, hours: true },
+  });
+
+  const todayByEquipment = new Map(todayLogs.map((log) => [log.equipmentId, log]));
+  const prevByEquipment = new Map(prevLogs.map((log) => [log.equipmentId, log]));
+  const resetByEquipment = new Map<number, MeterSource>();
+  for (const reset of resets) {
+    if (!resetByEquipment.has(reset.equipmentId)) {
+      resetByEquipment.set(reset.equipmentId, { date: reset.date, meter: reset.hours });
+    }
+  }
+
+  const entries = equipment.map((eq) => {
+    const previous = prevByEquipment.get(eq.id) ?? null;
+    const baseline = pickMeterBaseline(
+      previous ? { date: previous.date, meter: previous.endMeter } : null,
+      resetByEquipment.get(eq.id) ?? null,
+    );
+    return {
+      equipment: eq,
+      today: todayByEquipment.get(eq.id) ?? null,
+      previous,
+      baseline,
+    };
+  });
+
+  return {
+    date,
+    lastLogDate: lastLogDate ? isoDay(lastLogDate) : null,
+    total: entries.length,
+    recordedToday: entries.reduce((n, e) => n + (e.today ? 1 : 0), 0),
+    entries,
+  };
+}
+
 /** أنواع الإنتاجية الأكثر استخدامًا — تُعرض كاقتراحات في خانة النوع */
 export async function productivityTypes(scope?: number[] | null) {
   const grouped = await prisma.dailyLog.groupBy({

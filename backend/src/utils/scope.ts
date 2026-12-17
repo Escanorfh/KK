@@ -13,6 +13,19 @@ export async function scopeProjectIds(user: {
   return rows.map((r) => r.projectId);
 }
 
+/** صلاحية القطاعات مستقلة عن صلاحية المشاريع — لا تُشتق من UserProject */
+export async function scopeSectorIds(user: {
+  id: number;
+  role: Role;
+}): Promise<number[] | null> {
+  if (user.role === "ROOT" || user.role === "ADMIN" || user.role === "GPS") return null;
+  const rows = await prisma.userSector.findMany({
+    where: { userId: user.id },
+    select: { sectorId: true },
+  });
+  return rows.map((r) => r.sectorId);
+}
+
 type ProjectFilter = { projectId: { in: number[] } } | { projectId: null };
 
 // السجلات بلا إسناد مشروع ملك المستخدم في الميدان عمليًا، فاستبعادها يخلي شاشته ناقصة

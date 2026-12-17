@@ -28,6 +28,13 @@ export const saveDailyLogSchema = saveDailyLogBase;
 
 export const updateDailyLogSchema = saveDailyLogBase.omit({ id: true }).partial();
 
+/** استعلام شبكة TODAY (شبكة الإدخال) — تاريخ اليوم + فلتر المشروع/القطاع */
+export const dayGridQuerySchema = z.object({
+  date: dateStr,
+  projectId: z.coerce.number().int().positive().optional(),
+  sectorId: z.coerce.number().int().positive().optional(),
+});
+
 export const listDailyLogQuerySchema = z.object({
   q: z.string().trim().optional(),
   code: z.string().trim().optional(),

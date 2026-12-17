@@ -23,12 +23,17 @@ function fail(message: string, status = 400): never {
 const PROJECT_REF = { id: true, code: true, name: true } as const;
 
 /** بيرجّع القطاع مع المشاريع المرتبطة بيه بس في نطاق المستخدم — من غير كشف باقي المشاريع. */
-async function attachProjects<T extends { id: number }>(sector: T, scope?: number[] | null) {
+async function attachProjects<T extends { id: number }>(
+  sector: T,
+  scope?: number[] | null,
+  projectsScope?: number[] | null
+) {
   const projects = await prisma.projectSector.findMany({
     where: {
       sectorId: sector.id,
       active: true,
-      ...(scope ? { projectId: { in: scope } } : {}),
+      // صلاحية القطاع: كل المشاريع المرتبطة به تظهر (بغض النظر عن نطاق المشاريع)
+      ...(projectsScope ? { projectId: { in: projectsScope } } : {}),
     },
     orderBy: { projectId: "asc" },
     select: { id: true, projectId: true, active: true, project: { select: PROJECT_REF } },
@@ -36,12 +41,17 @@ async function attachProjects<T extends { id: number }>(sector: T, scope?: numbe
   return { ...sector, projects };
 }
 
-export async function list(projectId?: number, scope?: number[] | null) {
+export async function list(
+  projectId?: number,
+  scope?: number[] | null,
+  sectorScope?: number[] | null
+) {
   if (projectId && scope && !scope.includes(projectId)) return [];
 
   const and: Prisma.SectorWhereInput[] = [];
   if (projectId) and.push(projectMembershipWhere(projectId));
-  if (scope) and.push(sectorScopeWhere(scope));
+  // صلاحية القطاع مستقلة — لا تُشتق من صلاحية المشروع
+  if (sectorScope) and.push({ id: { in: sectorScope } });
 
   const [rows, lastDay] = await Promise.all([
     prisma.sector.findMany({
@@ -59,7 +69,7 @@ export async function list(projectId?: number, scope?: number[] | null) {
         },
         project: { select: { id: true, name: true } },
         projectSectors: {
-          where: { active: true, ...(scope ? { projectId: { in: scope } } : {}) },
+          where: { active: true },
           orderBy: { projectId: "asc" },
           select: { id: true, projectId: true, active: true, project: { select: PROJECT_REF } },
         },

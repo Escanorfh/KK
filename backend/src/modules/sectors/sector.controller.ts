@@ -6,7 +6,7 @@ export async function list(req: Request, res: Response, next: NextFunction) {
     const { projectId } = (req as Request & {
       validatedQuery: { projectId?: number };
     }).validatedQuery;
-    res.json(await sectorService.list(projectId, req.scope));
+    res.json(await sectorService.list(projectId, req.scope, req.sectorScope));
   } catch (err) {
     next(err);
   }

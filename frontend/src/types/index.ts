@@ -16,6 +16,7 @@ export interface User {
   email: string;
   role: Role;
   projects?: { id: number; name: string }[];
+  sectors?: { id: number; name: string }[];
 }
 
 export interface Project {
@@ -108,6 +109,45 @@ export interface DailyLog {
   };
   user?: { id: number; name: string } | null;
 }
+/** شبكة إدخال صفحة اليوم — صف لكل معدة مع سجل اليوم وآخر سجل سابق */
+export interface DayGridPrevious {
+  id: number;
+  date: string;
+  equipmentId: number;
+  endMeter?: number | null;
+  operatingHours?: number | null;
+  diesel?: number | null;
+  productivityType?: string | null;
+  productivityCount?: number | null;
+  condition?: "GOOD" | "BROKEN" | "STOPPED" | null;
+  conditionNote?: string | null;
+  notes?: string | null;
+}
+
+export interface DayGridEntry {
+  equipment: {
+    id: number;
+    code: string;
+    name: string;
+    trackingMode: TrackingMode;
+    projectId?: number | null;
+    sectorId?: number | null;
+    project?: { id: number; code?: string | null; name: string } | null;
+    sector?: { id: number; name: string } | null;
+  };
+  today: DailyLog | null;
+  previous: DayGridPrevious | null;
+  baseline: { date: string; meter: number; source: "LOG" | "RESET" } | null;
+}
+
+export interface DayGridResponse {
+  date: string;
+  lastLogDate: string | null;
+  total: number;
+  recordedToday: number;
+  entries: DayGridEntry[];
+}
+
 export interface WorkPart {
   id?: number;
   name: string;

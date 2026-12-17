@@ -37,6 +37,9 @@ interface AuthContextValue {
   selectProject: (projectId: number) => Promise<void>;
   switchProject: (projectId: number) => Promise<void>;
   clearActiveProject: () => void;
+  availableSectors: { id: number; name: string }[];
+  activeSectorId: number | null;
+  selectSector: (id: number | null) => void;
   login: (token: string, user: User) => Promise<void>;
   logout: () => Promise<boolean>;
 }
@@ -78,6 +81,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
+  const [availableSectors, setAvailableSectors] = useState<{ id: number; name: string }[]>([]);
+  const [activeSectorId, setActiveSectorId] = useState<number | null>(() => {
+    try {
+      const raw = localStorage.getItem("efms_active_sector");
+      return raw ? (JSON.parse(raw) as { id?: number }).id ?? null : null;
+    } catch {
+      return null;
+    }
+  });
+  const selectSector = (id: number | null) => {
+    setActiveSectorId(id);
+    if (id == null) localStorage.removeItem("efms_active_sector");
+    else localStorage.setItem("efms_active_sector", JSON.stringify({ id }));
+  };
   const [isProjectOptionsLoading, setIsProjectOptionsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState<string | null>(null);
   const [projectsSource, setProjectsSource] = useState<ProjectsSource>(null);
@@ -95,6 +112,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem(ACTIVE_PROJECT_KEY);
     beginActiveProjectChange();
   }, []);
+
+  useEffect(() => {
+    setAvailableSectors(user?.sectors ?? []);
+  }, [user]);
 
   /** تحديث نسخة المستخدم المخزّنة (state + localStorage) بقائمة المشاريع الفعلية من الخادم */
   const syncStoredUserProjects = useCallback((mapped: Project[]): void => {
@@ -251,6 +272,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         selectProject,
         switchProject,
         clearActiveProject,
+        availableSectors,
+        activeSectorId,
+        selectSector,
         login,
         logout,
       }}

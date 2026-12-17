@@ -51,13 +51,18 @@ export async function getMe(userId: number) {
       role: true,
       active: true,
       projects: { select: { project: { select: { id: true, name: true } } } },
+      sectors: { select: { sector: { select: { id: true, name: true } } } },
     },
   });
   if (!user) {
     throw Object.assign(new Error("المستخدم غير موجود"), { status: 404 });
   }
-  const { projects, ...rest } = user;
-  return { ...rest, projects: projects.map((p) => p.project) };
+  const { projects, sectors, ...rest } = user;
+  return {
+    ...rest,
+    projects: projects.map((p) => p.project),
+    sectors: sectors.map((s) => s.sector),
+  };
 }
 
 export async function changePassword(userId: number, currentPassword: string, newPassword: string) {

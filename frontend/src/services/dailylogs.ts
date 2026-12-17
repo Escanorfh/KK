@@ -1,6 +1,6 @@
 import api, { getProjectScoped, isOfflineError } from "@/lib/api";
 import { queueWrite, type Queued } from "@/lib/offline/queue";
-import type { DailyLog, Paginated, ReviewRequest } from "@/types";
+import type { DailyLog, DayGridResponse, Paginated, ReviewRequest } from "@/types";
 
 export interface DailyLogPayload {
   id?: number;
@@ -54,6 +54,12 @@ export async function saveDailyLog(
 
 export async function listDailyLogs(params: Record<string, unknown> = {}) {
   const data = await getProjectScoped<Paginated<DailyLog>>("/dailylogs", { params });
+  return data;
+}
+
+/** شبكة اليوم: كل معدات النطاق + سجل اليوم + آخر سجل سابق في طلب واحد */
+export async function getDayGrid(params: { date: string; projectId?: number; sectorId?: number }) {
+  const data = await getProjectScoped<DayGridResponse>("/dailylogs/grid", { params });
   return data;
 }
 

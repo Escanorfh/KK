@@ -573,7 +573,7 @@ export async function alerts(params: {
   scope?: number[] | null;
 }) {
   const own = scopeOr(params.scope);
-  const equipment = await prisma.equipment.findMany({
+  let equipment = await prisma.equipment.findMany({
     where: {
       ...(params.projectId ? { projectId: params.projectId } : {}),
       ...(params.sectorId ? { sectorId: params.sectorId } : {}),
@@ -597,7 +597,28 @@ export async function alerts(params: {
       project: { select: { name: true } },
     },
   });
-  const equipmentIds = equipment.map((e) => e.id);
+  // آخر يوم سركي مسجَّل فعليًا — لا نعرض تنبيهات إلا للمعدات التي شاركت في ذلك اليوم.
+  // المعدة المنقولة من الموقع لا يدخل لها سركي في آخر يوم، فتُستبعد تلقائيًا من التنبيهات.
+  let equipmentIds = equipment.map((e) => e.id);
+  if (equipmentIds.length > 0) {
+    const lastDay = await prisma.dailyLog.findFirst({
+      where: { equipmentId: { in: equipmentIds } },
+      orderBy: [{ date: "desc" }, { id: "desc" }],
+      select: { date: true },
+    });
+    if (lastDay) {
+      const logged = await prisma.dailyLog.findMany({
+        where: { equipmentId: { in: equipmentIds }, date: lastDay.date },
+        select: { equipmentId: true },
+      });
+      const loggedIds = new Set(logged.map((l) => l.equipmentId));
+      equipment = equipment.filter((e) => loggedIds.has(e.id));
+      equipmentIds = equipment.map((e) => e.id);
+    } else {
+      equipment = [];
+      equipmentIds = [];
+    }
+  }
 
   // تجاوزات يدوية من جدول المواعيد (WORK): زيت المحرك (ساعة/كم) وفلتر الزيت (ساعة/كم)
   const oilHourOverrides = new Map<number, number>();
