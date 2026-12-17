@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|
 | 00 | `01_BASELINE_AND_SAFETY.md` | Baseline & safety | **FIXED — VERIFIED** (baseline evidence) | `b511bac` | Baseline clean & understood |
 | 01 | `02_EFMS_001_ROUTING.md` | EFMS-001 SPA routing | **FIXED — VERIFIED (production 23/23)** | `345e004`…`1c5b8a7` (failed), `4675202`, `7bcf1b4` | Closed |
-| 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | **FIXED — VERIFIED** (v5 in production; matrix green) | `46392a5`, v5 commits | Closed |
+| 02 | `03_EFMS_004_RELEASE_ALIGNMENT.md` | EFMS-004 release alignment | **PARTIALLY COMPLETED** (release procedure documented; Vercel deployment metadata UNKNOWN) | `40013ed`…`12c32d8` | Vercel access required |
 | 03 | `04_EFMS_003_MMS_CONNECTIVITY.md` | EFMS-003 MMS tunnel 530 | **BLOCKED — EXTERNAL INFRASTRUCTURE** (EFMS side verified correct; handoff written) | — | MMS infra owner |
 | 04 | `05_EFMS_006_007_DAILYLOG_INTEGRITY.md` | EFMS-006 + EFMS-007 (Option A approved) | **FIXED — NOT YET VERIFIED** (289/289 unit+source-guard; DB staging matrix pending) | `9a520e8` | Staging DB + owner promotion |
 | 05 | `06_EFMS_008_009_AUTHORIZATION.md` | EFMS-008 (Option A) + EFMS-009 (Option A) | **FIXED — NOT YET VERIFIED** (298/298 unit+guards; live two-user matrix pending staging) | `3a20256` | Staging accounts + owner promotion |
@@ -26,7 +26,7 @@ Status values: NOT STARTED · IN PROGRESS · BLOCKED (reason) · FIXED — VERIF
 
 **Evidence notes**
 - Task 01 §10: v5 Preview `dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` — SPA routes 23/23 200 html; `/api/health` 200 json; `/api/nonexistent-xyz` 404 json; JS asset 200. Share-link session, read-only GETs. Authed Preview login 500 `DATABASE_URL مفقود` = expected (envs production-only). **Production promotion of v5 still required.**
-- Task 02 §9: rounds 3–5 promoted (`dcdeeb2`, `9782e68`, `1c5b8a7`) — production matrix stayed 1/23 each time (services-mode variants). Current production `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73` @ `1c5b8a7`. v5 proven on Preview; Sync fix `46392a5` is in production (200).
+- Task 02 §2–§9: Git side established in `F:\KK-publish` (branch `fix/efms-controlled-remediation` @ `12c32d8`, in sync with origin; `origin/main` = `6b85d69`; 117 behind / 30 ahead). Vercel Preview/Production deployment IDs and commit SHAs **UNKNOWN** — no CLI/token access in this environment; Production revision cannot be attributed. Read-only probes 2026-12-17: `/api/health` 200, `/api/health/db` 200, `/api/sync/status` 401 (route exists, auth required). DB compatibility of `UserSector` (`12c32d8`) must be confirmed before any promotion. No production change made.
 
 ## Approved business decisions (Master Execution Plan §13 — do not re-ask)
 - **EFMS-007 Option A:** refresh daily-log snapshot from the *effective* assignment on the log date. No historical backfill.

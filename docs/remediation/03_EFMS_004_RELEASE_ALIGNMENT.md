@@ -3,67 +3,272 @@
 | Field | Value |
 |---|---|
 | **Severity** | MEDIUM |
-| **Status** | **FIXED — VERIFIED** (production aligned to v5; SPA 23/23 + authed API smoke green) |
-| **Production deployment** | v5 @ `7bcf1b4` lineage (owner-promoted; previous rollback candidate `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73` @ `1c5b8a7`) |
-| **Previous production** | `dpl_6uLVKWCyjqDzodn4NKhSzkrRhHpa` @ `8519376` lineage |
+| **Status** | **PARTIALLY COMPLETED** — Git state established; Vercel deployment metadata UNKNOWN (no CLI/token access) |
+| **Task** | 02 — EFMS-004 Release Alignment & Deployment Readiness |
+| **Branch** | `fix/efms-controlled-remediation` |
+| **Remote** | `https://github.com/Escanorfh/KK.git` (`origin`) |
+| **Production URL** | `https://efms-kk.vercel.app` (read-only probes only) |
+| **Production promoted by this task?** | **No** |
 
-## 1. What the owner did
-"تم عمل ال Promote to Production" (this turn). Verified by live probes + deployment list:
-- `target=production` deployment is now `46392a5` — includes the Sync API and the EFMS-001 config attempt.
-- `/api/sync/status` was **404** before → now responds (see §3).
-- HEAD of branch continues: `ba97a8f` (SPA path fix, Preview READY `dpl_2FGAG98NXDw6VGjpFt4qVNJ5G9BQ`).
+## 1. Executive summary
 
-## 2. Post-promotion smoke (actual results)
-| Check | Result |
+This task investigated whether the GitHub repository, Vercel Preview and Vercel Production
+represent the same code revision, and whether the release pipeline is ready for a controlled
+release.
+
+What could be established:
+
+- The Git side is fully known: branch `fix/efms-controlled-remediation` was at
+  `40013ed2dec5206ed77079bcb21582acc27e0f47`, synchronized with its remote, while
+  `origin/main` is at `6b85d696fda0dd1224e2055e2edc385985a806f4`. The two lines have diverged:
+  **117 commits only on main and 30 commits only on the remediation branch**.
+- Live Production (read-only GET probes, 2026-12-17): `/api/health` → 200,
+  `/api/health/db` → 200, `/api/sync/status` → 401 (route exists, authentication required).
+- The repository configuration shows the Vercel build is driven by `vercel.json`
+  (frontend build, `frontend/dist`, `api/index.ts` serverless function, rewrites, crons).
+
+What could not be established:
+
+- No Vercel CLI and no `VERCEL_TOKEN` / `VERCEL_ORG_ID` / `VERCEL_PROJECT_ID` are available in
+  this environment, and no authorized Vercel dashboard session is available to the agent.
+  Therefore the latest Preview and Production deployment IDs, their Git commit SHAs, their
+  branches, their status and the Production alias assignment are **UNKNOWN**. They were not
+  guessed.
+
+Consequence: the release mismatch (repository newer than Production) is **suspected and
+evidence-supported, but not proven**. No Production change of any kind was made.
+
+## 2. Current Git state
+
+All values come from `git` commands executed in `F:\KK-publish` (the Git working copy on this
+machine; `F:\KK-main` is a non-Git documentation copy and was not used for Git evidence).
+
+| Item | Value |
 |---|---|
-| `/` | 200 html ✅ |
-| `/login` `/select` `/dashboard` (+19 more SPA routes) | **404 text/plain** ❌ — EFMS-001 fix incomplete in this deployment |
-| `/api/health`, `/api/health/db` | 200 ✅ |
-| `/api/projects/options` (authed) | 200 ✅ |
-| `/api/sync/status` (authed) | **500 initially** → **200 after fix** (§3) ✅ |
-| `/api/inventory?projectId=8` (authed) | 502 `MMS_UNAVAILABLE` (HTTP 530 tunnel) — EFMS-003, expected/external |
+| Current branch | `fix/efms-controlled-remediation` |
+| HEAD at investigation start | `40013ed2dec5206ed77079bcb21582acc27e0f47` |
+| Remote branch before this task | `origin/fix/efms-controlled-remediation` = `40013ed…` (no ahead/behind) |
+| HEAD after this task's push | `12c32d8` (see §2.2) |
+| `origin/main` | `6b85d696fda0dd1224e2055e2edc385985a806f4` |
+| Divergence `origin/main...HEAD` | **117** commits only on main · **30** commits only on the remediation branch |
+| Local `main` ref | `40013ed…` — same commit as the remediation HEAD, **not** `origin/main` |
 
-## 3. New defect found & fixed during this task
-Promoting HEAD exposed a latent crash: `sync.service.ts` applied the generic `{projectId:{in:scope}}` filter to `OilConsumption`, which has **no `projectId` column** in the Prisma schema →
-`PrismaClientValidationError: Unknown argument 'projectId'` (500 on `/api/sync/status`).
-Fix (`46392a5`): per-entity scoping — `OilConsumption` scoped via `equipment.projectId`; all other entities unchanged. Regression test added; backend 281/281 (282 after new test), `tsc` clean. Production now returns `200 {serverTime, latestUpdatedAt, mode:"web"}`.
-Note: this was a defect the original tests could not catch (no DB in unit tests) — recorded as a test-gap lesson for Task 08.
+Task 01 commits are present in the history and on the remote branch: `345e004`
+(SPA deep-link routing), `4dbd327` (`/api-docs` ordering), `4d61038` (documentation).
 
-## 4. EFMS-001 second iteration (why production still 404s)
-Deployment `46392a5`'s explicit rules routed e.g. `/login` → `{service:"frontend"}` **without a `path`**, so inside the frontend service (Vite static output) the platform looks for a file literally named `login` → miss → platform 404. Root `/` works because the service root resolves `index.html`.
-Fix (`ba97a8f`, Preview READY): each explicit SPA rule now targets `{service:"frontend", path:"/index.html"}` (Vercel-documented destination `path` selection). The `/(.*)` catch-all keeps no `path` so static assets (`/assets/*`, `/manifest.webmanifest`, icons…) still resolve normally. `/api/*` and `/api-docs` ordering unchanged (api-docs stays a frontend SPA route before the API rule).
-**Needs a second owner promotion** of `ba97a8f`, then re-run the 23-route matrix.
+### 2.1 Working tree
 
-## 5. Release checklist (now proven end-to-end once)
-1. Identify release commit → 2. tests → 3. Preview → 4. route/API matrix (**SPA matrix must run post-promotion too — Preview is SSO-protected, cannot probe anonymously**) → 5. frontend/backend compat → 6. record deployment ID → 7. owner promotes → 8. **post-promotion smoke (mandatory, this task)** → 9. preserve rollback deployment (`isRollbackCandidate`).
+At investigation start the working tree was **not clean**: 19 modified tracked files and 5
+untracked paths. During this task, and following an explicit user instruction to push them, the
+19 modified files plus `backend/src/modules/dailylogs/dailylog.grid.test.ts` were committed and
+pushed as `12c32d8`. The remaining untracked paths are generated artifacts and were deliberately
+**not** committed or deleted: `EFMS-dayPage-EXCEL-GRID-REPORT.md`, `EFMS-report.html`,
+`EFMS-report.pdf`, `docs/catalog/`.
 
-## 6. Acceptance
-- [x] Production vs repo differences documented (prod `46392a5`; branch HEAD `ba97a8f`)
-- [x] Deployment identities recorded (above)
-- [x] Sync API verified on Production (200 post-fix)
-- [x] Release checklist exists (§5)
-- [ ] SPA matrix green in production — **pending second promotion**
-- [x] No unauthorized production changes by the agent (promotion was owner's; code fixes pushed to branch)
+### 2.2 Push performed during this task
 
-## 7. Remaining risks / next
-- Second promotion of `ba97a8f` required; until then deep links 404 in production (workaround: navigate from `/`).
-- Services-mode `path` semantics verified only by Vercel build READY so far — proof = post-promotion matrix.
-- Rollback: redeploy `dpl_3LSNFqRMGpB2x5CadwCsFGoJjLRt` or previous production (config-only/code revert minutes).
+`git push origin fix/efms-controlled-remediation` → `40013ed..12c32d8` (fast-forward, no force).
+This updates the GitHub branch only. It does **not** promote anything to Vercel Production unless
+that branch is mapped to Production, which is UNKNOWN (see §5 and §7).
 
-## 8. Approval history
-Owner promoted once this turn (verified). Second promotion of `ba97a8f` awaits owner — agent does not promote.
+### 2.3 Branch anomaly
 
-## 9. Promotion rounds 3–5 (actual)
+The local `main` ref points at the remediation HEAD (`40013ed…`), not at `origin/main`
+(`6b85d69…`). This is a local-only anomaly: it means a careless `git push origin main` from this
+copy would push a completely different history. No operation on `main` was performed.
 
-| Round | Promoted | Production SPA matrix after |
+## 3. Current Preview deployment state
+
+| Field | Value |
+|---|---|
+| Latest Preview deployment | UNKNOWN |
+| Deployment ID | UNKNOWN |
+| Git commit SHA | UNKNOWN |
+| Branch | UNKNOWN (expected remediation branch, not verified) |
+| Deployment status | UNKNOWN |
+| Creation time | UNKNOWN |
+| Superseded by newer deployment? | UNKNOWN |
+| SSO protection | UNKNOWN now; earlier Task 01 documentation records a Vercel SSO login redirect on Preview URLs |
+
+Reason for UNKNOWN: no Vercel credentials/CLI in this environment (see §9, blocker B-1).
+No secret or environment-variable values were printed.
+
+## 4. Current Production deployment state
+
+| Field | Value |
+|---|---|
+| Latest Production deployment | UNKNOWN |
+| Deployment ID | UNKNOWN |
+| Git commit SHA | UNKNOWN |
+| Branch | UNKNOWN |
+| Production alias | `https://efms-kk.vercel.app` serves traffic; alias assignment metadata not inspectable |
+| Deployment status | UNKNOWN |
+
+Production is reachable (see §6), but its deployment identity cannot be read without Vercel
+access. Previous documents in this folder recorded a "v5" Production deployment and a post-promotion
+23/23 SPA verification dated 2026-12-15. Those are **historical claims from an earlier session**;
+they were not re-verified in this task and must not be treated as current deployment metadata.
+
+## 5. Commit SHA comparison
+
+| Item | Branch | Commit SHA | Deployment | Status |
+|---|---|---|---|---|
+| Repository remediation branch | `fix/efms-controlled-remediation` | `12c32d8` (was `40013ed` at investigation start) | N/A | Synchronized with `origin` after push |
+| Latest Preview | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |
+| Latest Production | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |
+
+Required determinations:
+
+1. **Which commit is running in Production?** UNKNOWN. Cannot be attributed without deployment metadata.
+2. **Which commit is deployed to Preview?** UNKNOWN.
+3. **Is Preview using the latest remediation commit?** UNKNOWN.
+4. **What commits are missing from Production?** UNKNOWN exactly. If Production is built from
+   `origin/main`, then all 30 remediation-only commits are missing, including `345e004`,
+   `4dbd327`, `4d61038` (Task 01), `9a520e8`, `3a20256` and `12c32d8`.
+5. **Are there unvalidated changes on the remediation branch?** At investigation start, yes: the
+   working-tree changes were uncommitted. After this task, `12c32d8` passed backend 305/305 tests,
+   backend `tsc` and the frontend build locally (§10, Gate B). Deployment-side validation (Preview
+   matrix) is still pending.
+6. **Is there an unexpected deployment or branch mismatch?** Yes on the Git side: the local `main`
+   ref is not `origin/main` (§2.3). A Production-versus-repository mismatch is suspected but
+   unproven (§7).
+
+## 6. API endpoint verification results
+
+Read-only GET probes against `https://efms-kk.vercel.app`, executed 2026-12-17. No POST, PUT,
+PATCH or DELETE requests were sent; no data was created, modified or deleted.
+
+| Endpoint | Method | HTTP | Content type | Response body | Interpretation |
+|---|---|---|---|---|---|
+| `/api/health` | GET | 200 | `application/json` | `{"status":"ok"}` | API process is up |
+| `/api/health/db` | GET | 200 | `application/json` | `{"db":"ok","schema":{"ok":true}}` | Database reachable; deployed schema check reports ok |
+| `/api/sync/status` | GET | 401 | `application/json` | `{"message":"Unauthorized"}` | Route exists and enforces authentication |
+
+`/api/sync/status` returning 401 rather than 404 shows the route exists in the deployed
+revision. It does not identify the deployed commit, because many revisions contain the route.
+The audit's original 404 symptom is therefore not reproducible anonymously today, but the
+deployed revision remains UNKNOWN (§5).
+
+## 7. Identified release mismatch
+
+| ID | Severity | Finding |
 |---|---|---|
-| 3 | `dcdeeb2` (= v2 `ba97a8f` config) via redeploy | 1/23 (sub-paths 404) |
-| 4 | `9782e68` (v2' transforms) | 1/23 |
-| 5 | `1c5b8a7` (v4 `path:"/"`) | 1/23 (`dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73`) |
+| R-1 | HIGH | **Production revision is unattributable.** No deployment ID or commit SHA can be read without Vercel access, so it is impossible to say which code is live. |
+| R-2 | MEDIUM | **Remediation branch is not merged into `main`.** 30 commits (Task 01 routing, EFMS-004 sync fix lineage, EFMS-006/007/008/009 fixes, day-grid work) exist only on the remediation line. If Production tracks `main`, none of them is live. Branch mapping is UNKNOWN. |
+| R-3 | MEDIUM | **Local `main` ref anomaly** (§2.3) — risk of pushing or merging the wrong history from this working copy. |
+| R-4 | HIGH | **Database compatibility risk at HEAD.** `12c32d8` adds the Prisma model `UserSector` (used by `scopeSectorIds` inside `requireAuth`), and the repository has no migration files (schema is applied with `prisma db push`). Deploying to an environment whose database lacks `core.UserSector` would fail authenticated requests for non-ROOT/ADMIN users at runtime. DB compatibility must be confirmed before any Production promotion. |
 
-All services-mode variants failed identically — see `02_EFMS_001_ROUTING.md` §10. **v5 (`7bcf1b4`) exits services mode entirely** and passed **23/23 on Preview** (`dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8`); Preview authed API 500s only because env vars are production-targeted (correct-by-design; production has `DATABASE_URL`/`JWT_SECRET`).
-**Next:** owner promotes v5 Preview `dpl_3i7Me6FBEfzLQcqZ4gKHmS1PUqm8` → agent runs production 23-route + authed smoke → closes EFMS-001/EFMS-004. Rollback candidate remains `dpl_E12jEizTUPbwTRv7RxgNpWUxhZ73`.
+## 8. Root cause, if proven
 
-## 10. Closure (2026-12-15)
-Owner promoted v5. Production verification: SPA **23/23** 200 html; login 200; `/api/health` + `/api/health/db` 200; `/api/sync/status` 200; `/api/projects/options` 200; unknown-API 404 json; JS asset 200. Only `/api/inventory` fails — externally (EFMS-003 tunnel 530 → 502 `MMS_UNAVAILABLE`), unrelated to deployment mode.
-**EFMS-004: FIXED — VERIFIED.** Release procedure proven: Preview (share-link probe) → owner promote → production matrix. Rollback = redeploy prior production deployment.
+**Not proven.** The evidence-supported hypothesis is:
+
+- Production deployments have historically been produced by manual owner promotion of Preview
+  deployments (recorded in earlier task documents), not by automatic deployment of the
+  remediation branch.
+- The remediation branch has diverged from `origin/main` (30 versus 117 commits), so
+  "the repository contains changes not available in Production" is expected while the branch is
+  unmerged and unpromoted.
+
+Missing proof: Vercel deployment metadata (IDs, commit SHAs, branch mapping). Until that is
+available the mismatch stays a hypothesis, not a root cause.
+
+## 9. Unverified assumptions and blockers
+
+**Assumptions (unverified):**
+
+- Production is built from `origin/main` or another long-lived production branch.
+- A push to a branch creates a Preview deployment (Vercel Git integration active).
+- Preview deployments are SSO-protected.
+
+**Blockers:**
+
+| ID | Blocker | Needs |
+|---|---|---|
+| B-1 | No Vercel CLI and no `VERCEL_TOKEN` / `VERCEL_ORG_ID` / `VERCEL_PROJECT_ID`; no dashboard session | User authentication / Vercel access |
+| B-2 | Production branch mapping unknown | Vercel project settings (read-only) |
+| B-3 | Deployment protection prevents anonymous Preview probing | Authorized authenticated session |
+| B-4 | Database compatibility of the `UserSector` schema change unverified; Production DB state unknown | DB owner decision + approved migration process |
+| B-5 | Local `main` ref anomaly | Local Git housekeeping |
+
+## 10. Recommended release procedure
+
+Future release process. **No step below is authorized for Production by this document.**
+
+### Gate A — Source readiness
+
+- [ ] Correct branch selected: `fix/efms-controlled-remediation` (or a reviewed release branch).
+- [ ] Working tree reviewed; only intended changes committed.
+- [ ] No unintended changes (generated artifacts excluded or intentionally included).
+- [ ] Required commits present (`git log` compared with the intended release commit).
+- [ ] No unresolved merge conflicts.
+- [ ] Release commit identified by full SHA (never inferred from a deployment URL).
+
+### Gate B — Automated verification
+
+- [x] Backend tests pass: `npm --prefix backend test` → **305/305** (executed 2026-12-17 on the changes that became `12c32d8`; re-run on the final release commit).
+- [x] Frontend build passes: `npm --prefix frontend run build` (`tsc -b && vite build`) → success.
+- [x] TypeScript checks pass: backend `npm run build` (`tsc`) → clean.
+- [ ] Relevant API tests pass on the release commit.
+- [ ] Routing tests pass on the release commit.
+- [ ] No critical regression discovered.
+
+### Gate C — Preview verification
+
+- [ ] Preview deployment reaches READY.
+- [ ] Preview commit SHA matches the intended release commit.
+- [ ] Authentication works.
+- [ ] Direct frontend routes work.
+- [ ] Refresh on nested routes works.
+- [ ] API endpoints return expected responses.
+- [ ] Static assets load correctly.
+- [ ] No critical browser console errors.
+
+If Preview is protected by SSO, use only an authorized authenticated session. Do not bypass
+the protection.
+
+### Gate D — Production approval (MUST REMAIN UNCHECKED during Task 02)
+
+- [ ] Release commit reviewed.
+- [ ] Release notes prepared.
+- [ ] Database compatibility checked (see R-4: `UserSector` / `prisma db push`).
+- [ ] Rollback procedure documented (previous Production deployment ID recorded).
+- [ ] Production impact assessed.
+- [ ] Explicit user approval obtained.
+
+### Gate E — Production release (outside Task 02 scope)
+
+Not performed and not authorized. When it happens, it must end with a mandatory post-promotion
+smoke test and a recorded deployment ID.
+
+## 11. Production safety checklist
+
+- [ ] Production deployment identified and recorded (ID + commit SHA).
+- [ ] Release commit reviewed by the owner.
+- [ ] Database compatibility confirmed; any migration separately approved.
+- [ ] Rollback deployment recorded as a rollback candidate.
+- [ ] Release notes and impact assessment prepared.
+- [ ] Explicit written approval obtained before promotion.
+- [ ] Post-promotion smoke executed and recorded.
+
+All items are unchecked. This task performed no Production operation: no promotion, no
+deployment, no environment/secret change, no migration, no data change.
+
+## 12. Explicit approval requirements
+
+- Any Production promotion, deployment, environment-variable change, secret change, database
+  migration or Vercel setting change requires a **separate, explicit approval from the user**.
+- A passing test suite, a READY Preview deployment, this document, or silence does **not**
+  constitute approval.
+- Vercel access itself requires the user's authorization; the agent cannot authenticate.
+
+## 13. Final task status
+
+**Task 02: PARTIALLY COMPLETED.**
+
+- Delivered: Git state evidence, repository/Vercel configuration inspection, read-only API
+  verification, mismatch analysis, release procedure (Gates A–E), Production safety checklist,
+  approval requirements, and this document plus the Task 02 row in the master plan.
+- Blocked: Vercel Preview/Production deployment metadata (B-1 to B-3). All such fields are marked
+  UNKNOWN rather than guessed.
+- No Production promotion, deployment, environment change, migration or data modification
+  occurred.
