@@ -5,6 +5,7 @@
       "root": "backend",
       "framework": "express",
       "installCommand": "npm ci",
+      "buildCommand": "npm run build:deploy",
       "functions": {
         "src/server.ts": {
           "maxDuration": 60,
