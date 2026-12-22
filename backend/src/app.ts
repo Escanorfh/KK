@@ -104,8 +104,14 @@ function engineFiles(dir: string): { name: string; bytes: number }[] {
 
 function runtimeProbe() {
   const root = process.cwd();
-  const generated = path.join(root, "node_modules", ".prisma", "client");
-  const packaged = path.join(root, "node_modules", "@prisma", "engines");
+  const generated = [
+    path.join(root, "node_modules", ".prisma", "client"),
+    path.join(root, "backend", "node_modules", ".prisma", "client"),
+  ];
+  const packaged = [
+    path.join(root, "node_modules", "@prisma", "engines"),
+    path.join(root, "backend", "node_modules", "@prisma", "engines"),
+  ];
   let version = "unknown";
   try {
     version = Prisma.prismaVersion.client;
@@ -120,8 +126,14 @@ function runtimeProbe() {
     },
     runtime: { platform: os.platform(), arch: os.arch(), node: process.version },
     prismaClient: version,
-    generatedClient: { exists: existsSync(generated), engines: engineFiles(generated) },
-    packagedEngines: { exists: existsSync(packaged), engines: engineFiles(packaged) },
+    generatedClient: {
+      exists: generated.some(existsSync),
+      engines: generated.flatMap(engineFiles).slice(0, 10),
+    },
+    packagedEngines: {
+      exists: packaged.some(existsSync),
+      engines: packaged.flatMap(engineFiles).slice(0, 10),
+    },
   };
 }
 
