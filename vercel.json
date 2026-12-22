@@ -8,7 +8,10 @@
       "functions": {
         "src/server.ts": {
           "maxDuration": 60,
-          "includeFiles": "backend/node_modules/.prisma/client/**"
+          "includeFiles": [
+            "node_modules/.prisma/client/**",
+            "backend/node_modules/.prisma/client/**"
+          ]
         }
       }
     },
