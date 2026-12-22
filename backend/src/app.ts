@@ -101,6 +101,39 @@ function engineFiles(dir: string): { name: string; bytes: number }[] {
     });
 }
 
+// هدف الاتصال من غير أي بيانات اعتماد: يوضّح بس هل الـURL بيشاور على المضيف المتوقع ولا لأ
+function dbTarget(url: string) {
+  if (!url.trim()) return null;
+  try {
+    const parsed = new URL(url);
+    return {
+      protocol: parsed.protocol.replace(":", ""),
+      host: parsed.hostname || null,
+      port: parsed.port || "5432",
+      params: [...new Set(parsed.searchParams.keys())].sort(),
+    };
+  } catch {
+    return { protocol: null, host: null, port: null, params: [], parseError: true };
+  }
+}
+
+// تصنيف رسالة Prisma لسبب آمن للنشر — الرسالة الخام فيها عنوان/مستخدم القاعدة فبتفضل في اللوج بس
+function dbErrorReason(message: string): string {
+  const m = message.toLowerCase();
+  if (/environment variable not found|url must start with/.test(m)) return "config-error";
+  if (/could not locate the query engine|query engine .*not found/.test(m)) return "engine-not-found";
+  if (/unable to require|failed to load|error loading shared library|libssl|libcrypto|cannot open shared object/.test(m)) {
+    return "engine-load-failed";
+  }
+  if (/self-signed certificate|certificate|ssl|tls/.test(m)) return "tls-error";
+  if (/authentication failed|password authentication|sasl|p1000/.test(m)) return "auth-failed";
+  if (/does not exist|p1003/.test(m)) return "database-not-found";
+  if (/can't reach database server|econnrefused|enotfound|etimedout|eai_again|getaddrinfo|p1001/.test(m)) {
+    return "db-unreachable";
+  }
+  return "unknown";
+}
+
 function runtimeProbe() {
   const root = process.cwd();
   const generated = path.join(root, "node_modules", ".prisma", "client");
@@ -117,6 +150,7 @@ function runtimeProbe() {
       DIRECT_URL: Boolean(process.env.DIRECT_URL),
       PRISMA_QUERY_ENGINE_LIBRARY: Boolean(process.env.PRISMA_QUERY_ENGINE_LIBRARY),
     },
+    dbTarget: dbTarget(process.env.DATABASE_URL ?? ""),
     runtime: { platform: os.platform(), arch: os.arch(), node: process.version },
     prismaClient: version,
     generatedClient: { exists: existsSync(generated), engines: engineFiles(generated) },
@@ -179,17 +213,20 @@ app.get("/api/health/db", async (_req, res) => {
   } catch (err) {
     const e = err as { code?: string; errorCode?: string };
     const message = err instanceof Error ? err.message : String(err);
-    console.error("health/db:", e.code || e.errorCode || "-", message);
+    const reason = dbErrorReason(message);
+    console.error("health/db:", reason, e.code || e.errorCode || "-", message);
     const body: {
       db: "error";
       code: string;
       errorType: string;
+      reason: string;
       probe?: ReturnType<typeof runtimeProbe>;
       detail?: string;
     } = {
       db: "error",
       code: e.code || e.errorCode || "SEE_LOG",
       errorType: err instanceof Error ? err.constructor.name : "unknown",
+      reason,
       probe: runtimeProbe(),
     };
     // HEALTH_DEBUG=1 يكشف النص من المتصفح بدل سجل المنصة، بعد حجب أي "مستخدم:كلمة_سر@" أو password=
