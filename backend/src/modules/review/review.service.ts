@@ -329,15 +329,19 @@ async function approveInTx(tx: Prisma.TransactionClient, id: number, userId: num
       );
     }
   } else if (existing.entity === "dailylog") {
+    // legacy: اعتماد السراكي اتلغى — السجلات دي بتتحفظ مباشرة من شاشتها. الفرع باقٍ لمعالجة المعلّق القديم فقط.
     const r = await dailylogService.createApproved(data as any, userId, context, tx);
     record = r.record as any;
     updated = r.updated;
-  } else {
+  } else if (existing.entity === "maintenance") {
+    // legacy: اعتماد أعمال الصيانة اتلغى — الإنشاء مباشر. الفرع باقٍ لمعالجة المعلّق القديم فقط.
     const maintenanceData =
       workOrderOverride != null ? { ...(data as any), workOrderNo: workOrderOverride } : data;
     const r = await maintenanceService.createApproved(maintenanceData as any, userId, context, tx);
     record = r.record as any;
     updated = r.updated;
+  } else {
+    fail(`نوع مراجعة غير معروف: ${existing.entity}`, 409);
   }
 
   await tx.reviewRequest.update({

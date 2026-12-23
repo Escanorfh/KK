@@ -1,6 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
 import * as maintenanceService from "./maintenance.service";
-import * as reviewService from "../review/review.service";
 
 type ListQuery = {
   q?: string;
@@ -33,32 +32,9 @@ type ListQuery = {
 
 export async function save(req: Request, res: Response, next: NextFunction) {
   try {
-    const role = req.user!.role;
-    if (role === "ROOT" || role === "ADMIN") {
-      const result = await maintenanceService.create(req.body, req.user!.id, req.scope);
-      res.status(201).json(result);
-      return;
-    }
-    await maintenanceService.ensureEquipment(req.body.equipmentId);
-    const clientCtx = req.body?.context;
-    const isOffline = clientCtx?.capturedOffline === true;
-    let context;
-    if (isOffline) {
-      context = clientCtx;
-    } else {
-      context = await maintenanceService.equipmentContext(req.body.equipmentId);
-    }
-    const result = await reviewService.createReviewRequest(
-      {
-        entity: "maintenance",
-        data: req.body,
-        clientRequestId: req.body?.clientRequestId,
-        context,
-      },
-      req.user!.id,
-      req.scope,
-    );
-    res.status(202).json({ ...result, pendingReview: true });
+    // اعتماد أعمال الصيانة اتلغى: الإنشاء مباشر لكل الأدوار (النطاق مفروض داخل الخدمة)
+    const result = await maintenanceService.create(req.body, req.user!.id, req.scope);
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }

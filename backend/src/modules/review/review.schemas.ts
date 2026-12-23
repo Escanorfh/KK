@@ -1,8 +1,12 @@
 import { z } from "zod";
 
-/** الأنواع الأربعة اللي بتظهر في مراجعة البيانات. */
+/** الأنواع الأربعة اللي بتظهر في مراجعة البيانات (القديمة للعرض التاريخي فقط). */
 export const REVIEW_ENTITIES = ["dailylog", "maintenance", "repairorder", "needrequest"] as const;
 export type ReviewEntity = (typeof REVIEW_ENTITIES)[number];
+
+/** الأنواع اللي لسه بتدخل المراجعة: طلبات الاحتياج وأوامر الإصلاح فقط.
+ *  اعتماد السراكي وأعمال الصيانة اتلغى — بتتحفظ مباشرة من شاشاتها. */
+export const REVIEW_CREATE_ENTITIES = ["repairorder", "needrequest"] as const;
 
 export const listReviewQuerySchema = z.object({
   entity: z.enum(REVIEW_ENTITIES).optional(),
@@ -13,7 +17,7 @@ export const listReviewQuerySchema = z.object({
 });
 
 export const createReviewSchema = z.object({
-  entity: z.enum(REVIEW_ENTITIES),
+  entity: z.enum(REVIEW_CREATE_ENTITIES),
   data: z.record(z.unknown()),
   /** معرف السجل الموجود فعلًا (أمر إصلاح / طلب احتياج) — يُستخدم لمنع الإرسال قبل الاعتماد. */
   recordId: z.coerce.number().int().positive().optional(),

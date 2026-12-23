@@ -1,34 +1,11 @@
 import type { Request, Response, NextFunction } from "express";
 import * as dailylogService from "./dailylog.service";
-import * as reviewService from "../review/review.service";
 
 export async function save(req: Request, res: Response, next: NextFunction) {
   try {
-    const role = req.user!.role;
-    if (role === "ROOT" || role === "ADMIN") {
-      const result = await dailylogService.save(req.body, req.user!.id, req.scope);
-      res.status(result.updated ? 200 : 201).json(result);
-      return;
-    }
-    await dailylogService.ensureEquipment(req.body.equipmentId);
-    const clientCtx = req.body?.context;
-    const isOffline = clientCtx?.capturedOffline === true;
-    let context;
-    if (isOffline) {
-      // preserve attested client snapshot; verification happens in createReviewRequest
-      context = clientCtx;
-    } else {
-      context = await dailylogService.equipmentContext(req.body.equipmentId);
-    }
-    const result = await reviewService.createReviewRequest(
-      {
-        entity: "dailylog",
-        data: req.body,
-        clientRequestId: req.body?.clientRequestId,
-        context,
-      },
-      req.user!.id, req.scope);
-    res.status(202).json({ ...result, pendingReview: true });
+    // اعتماد السراكي اتلغى: الحفظ مباشر لكل الأدوار (النطاق مفروض داخل الخدمة)
+    const result = await dailylogService.save(req.body, req.user!.id, req.scope);
+    res.status(result.updated ? 200 : 201).json(result);
   } catch (err) {
     next(err);
   }

@@ -30,6 +30,11 @@ const ENTITY_LABELS: Record<ReviewEntity, string> = {
   needrequest: "طلب احتياج",
 };
 
+/** الأنواع اللي لسه بتدخل المراجعة: طلبات الاحتياج وأوامر الإصلاح فقط.
+ *  اعتماد السراكي وأعمال الصيانة اتلغى — بتتحفظ مباشرة من شاشاتها.
+ *  (الأنواع القديمة تفضل قابلة للعرض لمعالجة أي سجل معلّق قديم.) */
+const REVIEWABLE_ENTITIES: ReviewEntity[] = ["repairorder", "needrequest"];
+
 const STATUS_LABELS: Record<string, string> = {
   PENDING_REVIEW: "قيد المراجعة",
   APPROVED: "معتمد",
@@ -429,7 +434,7 @@ export default function ReviewPage() {
         <div>
           <h1 className="text-2xl font-medium leading-snug text-stone-900">مراجعة البيانات</h1>
           <p className="mt-1 text-[13px] leading-6 text-stone-500">
-            {isAdmin ? "اعتماد ما أرسله المستخدمون، مجموعة بمجموعة" : "حالة البيانات التي أرسلتها"}
+            {isAdmin ? "اعتماد طلبات الاحتياج وأوامر الإصلاح فقط، مجموعة بمجموعة" : "حالة البيانات التي أرسلتها"}
           </p>
         </div>
         {!group && (
@@ -441,7 +446,7 @@ export default function ReviewPage() {
               className={selectCls}
             >
               <option value="">كل الأنواع</option>
-              {(Object.keys(ENTITY_LABELS) as ReviewEntity[]).map((key) => (
+              {(REVIEWABLE_ENTITIES).map((key) => (
                 <option key={key} value={key}>{ENTITY_LABELS[key]}</option>
               ))}
             </select>

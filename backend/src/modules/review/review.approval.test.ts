@@ -280,3 +280,27 @@ test("طلب الاحتياج القديم ياخد مراجعة قبل الإر
   assert.equal(db.reviews[0].entity, "needrequest");
   assert.equal(db.reviews[0].projectCode, "100");
 });
+
+test("اعتماد السراكي وأعمال الصيانة اتلغى: الحفظ مباشر بدون مراجعة", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const path = await import("node:path");
+  const root = process.cwd();
+  const sources = await Promise.all([
+    readFile(path.join(root, "src/modules/dailylogs/dailylog.controller.ts"), "utf8"),
+    readFile(path.join(root, "src/modules/maintenance/maintenance.controller.ts"), "utf8"),
+  ]);
+  for (const src of sources) {
+    assert.ok(!src.includes("createReviewRequest"), "مافيش إنشاء مراجعة من الشاشتين");
+    assert.ok(!src.includes("pendingReview"), "مافيش رد 202 بانتظار المراجعة");
+  }
+  assert.ok(sources[0].includes("dailylogService.save("));
+  assert.ok(sources[1].includes("maintenanceService.create("));
+});
+
+test("إنشاء المراجعة مقصور على طلبات الاحتياج وأوامر الإصلاح", async () => {
+  const { createReviewSchema } = await import("./review.schemas.js");
+  assert.equal(createReviewSchema.safeParse({ entity: "dailylog", data: {} }).success, false);
+  assert.equal(createReviewSchema.safeParse({ entity: "maintenance", data: {} }).success, false);
+  assert.equal(createReviewSchema.safeParse({ entity: "repairorder", data: {} }).success, true);
+  assert.equal(createReviewSchema.safeParse({ entity: "needrequest", data: {} }).success, true);
+});
