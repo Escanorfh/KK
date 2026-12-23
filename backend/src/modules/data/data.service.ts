@@ -1551,6 +1551,11 @@ export async function importEntity(
         const cAction = col(["الإجراء"]);
         const cNotes = col(["ملاحظات"]);
         const cParts = col(["الأصناف"]);
+        // شكل التصدير الجديد: الصنف والكمية في أعمدة منفصلة، وكل صف يحمل صنفًا واحدًا
+        const cPartName = col(["اسم الصنف"]);
+        const cPartCode = col(["كود الصنف"]);
+        const cPartQty = col(["كمية الصنف"]);
+        const cPartNotes = col(["ملاحظات الصنف"]);
         const cProj = col(["المشروع", "المشروع:"]);
         const cSec = col(["القطاع"]);
         if (cDate == null) {
@@ -1594,7 +1599,18 @@ export async function importEntity(
           description: g(r, cDesc) || null,
           action: g(r, cAction) || null,
           notes: g(r, cNotes) || null,
-          parts: parsePartsCell(g(r, cParts)),
+          parts: (() => {
+            const partName = g(r, cPartName);
+            if (partName) {
+              return [{
+                name: partName,
+                code: g(r, cPartCode) || null,
+                qty: gn(r, cPartQty),
+                notes: g(r, cPartNotes) || null,
+              }];
+            }
+            return parsePartsCell(g(r, cParts));
+          })(),
         };
       }
 
@@ -2145,7 +2161,11 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
     "وصف العطل",
     "الإجراء",
     "ملاحظات",
-    "الأصناف",
+    // أصناف أمر الشغل: الصنف والكمية كل واحد في عموده (بدل «اسم:كمية» في خلية واحدة)
+    "اسم الصنف",
+    "كود الصنف",
+    "كمية الصنف",
+    "ملاحظات الصنف",
   ];
 
   workHeaders.forEach((h, colIdx) => {
@@ -2153,9 +2173,10 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
     if (!workSheet[cellRef]) workSheet[cellRef] = { t: "s", v: h };
   });
 
-  orders.forEach((order, i) => {
-    const rowIdx = 4 + i;
-    const row = [
+  // صف لكل صنف من أصناف أمر الشغل؛ الأمر بدون أصناف ياخد صفًا واحدًا ببيانات الأمر فقط
+  let workRowIdx = 4;
+  orders.forEach((order) => {
+    const orderValues = [
       order.workOrderNo ?? "",                       // 0
       fmtDateMdY(order.date),                        // 1
       order.endDate ? fmtDateMdY(order.endDate) : "", // 2
@@ -2170,19 +2191,28 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
       order.description ?? "",                       // 11
       order.action ?? "",                            // 12
       order.notes ?? "",                             // 13
-      order.workParts?.map((p: { name: string; qty: number | null }) => `${p.name}:${p.qty}`).join(", ") ?? "", // 14
     ];
-
-    row.forEach((val, colIdx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
-      workSheet[cellRef] = {
-        t: typeof val === "number" ? "n" : "s",
-        v: val === null || val === undefined ? "" : val,
-      };
-    });
+    const parts = order.workParts?.length ? order.workParts : [null];
+    for (const part of parts) {
+      const row = [
+        ...orderValues,
+        part?.name ?? "",                            // 14 اسم الصنف
+        part?.code ?? "",                            // 15 كود الصنف
+        part?.qty ?? "",                             // 16 كمية الصنف
+        part?.notes ?? "",                           // 17 ملاحظات الصنف
+      ];
+      row.forEach((val, colIdx) => {
+        const cellRef = XLSX.utils.encode_cell({ r: workRowIdx, c: colIdx });
+        workSheet[cellRef] = {
+          t: typeof val === "number" ? "n" : "s",
+          v: val === null || val === undefined ? "" : val,
+        };
+      });
+      workRowIdx++;
+    }
   });
 
-  const lastWorkRow = orders.length > 0 ? 3 + orders.length : 3;
+  const lastWorkRow = Math.max(3, workRowIdx - 1);
   const lastWorkCol = workHeaders.length - 1;
   workSheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastWorkRow, c: lastWorkCol } });
 
