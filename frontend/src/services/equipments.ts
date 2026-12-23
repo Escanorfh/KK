@@ -114,6 +114,18 @@ export async function updateEquipment(
   }
 }
 
+/**
+ * ROOT/ADMIN: إخراج المعدة من المشروع من تاريخ معيّن.
+ * يحذف سجلات اليومية من ذلك التاريخ وما بعده فقط، وتبقى السجلات السابقة.
+ */
+export async function removeEquipmentFromDate(id: number, date: string) {
+  const { data } = await api.post<{ equipmentId: number; fromDate: string; removedLogs: number }>(
+    `/equipments/${id}/remove-from-date`,
+    { date }
+  );
+  return data;
+}
+
 export async function listCategories() {
   const { data } = await api.get<EquipmentCategory[]>("/equipments/categories");
   return data;

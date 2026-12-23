@@ -89,6 +89,17 @@ export async function update(req: Request, res: Response, next: NextFunction) {
   }
 }
 
+export async function removeFromDate(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { date } = (req.body ?? {}) as { date?: string };
+    res.json(
+      await equipmentService.removeFromDate(Number(req.params.id), date, req.user!.id, req.scope)
+    );
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function syncManagers(req: Request, res: Response, next: NextFunction) {
   try {
     res.json(await equipmentService.syncFromManagers(req.user!.id));

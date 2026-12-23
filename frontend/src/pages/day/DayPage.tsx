@@ -21,6 +21,8 @@ import {
   X,
   CloudOff,
   Clock,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import {
   cn,
@@ -33,10 +35,17 @@ import {
 import { getApiError } from "@/lib/api";
 import { isQueued } from "@/lib/offline/queue";
 import { saveDailyLog, getDayGrid, productivityTypes } from "@/services/dailylogs";
+import {
+  createEquipment,
+  registerEquipment,
+  updateEquipment,
+  removeEquipmentFromDate,
+} from "@/services/equipments";
 import { projectOptions, listSectors } from "@/services/projects";
 import type { SectorRow } from "@/services/projects";
-import type { DailyLog, DayGridEntry, Project } from "@/types";
+import type { DailyLog, DayGridEntry, Project, TrackingMode } from "@/types";
 import { useProjectForm } from "@/hooks/useProjectForm";
+import { useAuth } from "@/context/AuthContext";
 
 type ConditionValue = "" | "GOOD" | "BROKEN" | "STOPPED";
 
@@ -159,6 +168,14 @@ function conditionTextCls(value: string): string {
   return "text-slate-500";
 }
 
+/** خلفية خلية الصلاحية بنفس ألوان شيت الإكسل (صالح/متوقف/عاطل) */
+function conditionBgCls(value: string): string {
+  if (value === "GOOD") return "bg-emerald-50";
+  if (value === "BROKEN") return "bg-red-50";
+  if (value === "STOPPED") return "bg-amber-50";
+  return "";
+}
+
 /* ==================== صف الشبكة (مغلّف بـ memo) ==================== */
 
 interface GridRowProps {
@@ -175,6 +192,8 @@ interface GridRowProps {
   showSector: boolean;
   onCellChange: (eqId: number, key: CellKey, value: string) => void;
   onSave: (eqId: number) => void;
+  onAdd: (eqId: number) => void;
+  onRemove: (eqId: number) => void;
 }
 
 const inputCls =
@@ -196,6 +215,8 @@ const GridRow = memo(function GridRow({
   showSector,
   onCellChange,
   onSave,
+  onAdd,
+  onRemove,
 }: GridRowProps) {
   const eq = entry.equipment;
   const eqId = eq.id;
@@ -257,6 +278,7 @@ const GridRow = memo(function GridRow({
               inputCls,
               "cursor-pointer text-[12px]",
               conditionTextCls(values.condition),
+              conditionBgCls(values.condition),
               invalid("condition") && "ring-1 ring-inset ring-red-500"
             )}
             title={CONDITION_LABELS[values.condition] ?? "اختر الصلاحية"}
@@ -403,34 +425,52 @@ const GridRow = memo(function GridRow({
 
         {/* إجراء */}
         <td className="border-b border-l border-[#dbe2ec] px-1 align-middle h-9 text-center whitespace-nowrap">
-          {saving ? (
-            <Loader2 size={15} className="animate-spin text-slate-500 mx-auto" />
-          ) : ui.status === "saved" ? (
-            <CheckCircle2 size={17} className="text-[#0f7a54] mx-auto" aria-label="تم الحفظ" />
-          ) : ui.status === "queued" ? (
-            <span title="محفوظ على الجهاز — في طابور المزامنة">
-              <CloudOff size={15} className="text-amber-600 mx-auto" />
-            </span>
-          ) : ui.status === "review" ? (
-            <span title="مرسل للمراجعة — بانتظار الاعتماد">
-              <Clock size={15} className="text-sky-600 mx-auto" />
-            </span>
-          ) : (
-            <div className="flex items-center justify-center gap-1">
-              {dirty && <span className="w-1.5 h-1.5 rounded-full bg-[#1668b3] shrink-0" />}
-              {ui.status === "error" && (
-                <AlertTriangle size={14} className="text-red-600 shrink-0" />
-              )}
-              <button
-                type="button"
-                onClick={() => onSave(eqId)}
-                disabled={!dirty || invalidCells.length > 0}
-                className="h-7 px-2 rounded-md text-[12px] font-semibold bg-primary-700 text-white hover:bg-primary-800 disabled:bg-slate-100 disabled:text-slate-400 transition-colors"
-              >
-                حفظ
-              </button>
-            </div>
-          )}
+          <div className="flex items-center justify-center gap-1">
+            {saving ? (
+              <Loader2 size={15} className="animate-spin text-slate-500" />
+            ) : ui.status === "saved" ? (
+              <CheckCircle2 size={17} className="text-[#0f7a54]" aria-label="تم الحفظ" />
+            ) : ui.status === "queued" ? (
+              <span title="محفوظ على الجهاز — في طابور المزامنة">
+                <CloudOff size={15} className="text-amber-600" />
+              </span>
+            ) : ui.status === "review" ? (
+              <span title="مرسل للمراجعة — بانتظار الاعتماد">
+                <Clock size={15} className="text-sky-600" />
+              </span>
+            ) : (
+              <>
+                {dirty && <span className="w-1.5 h-1.5 rounded-full bg-[#1668b3] shrink-0" />}
+                {ui.status === "error" && (
+                  <AlertTriangle size={14} className="text-red-600 shrink-0" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSave(eqId)}
+                  disabled={!dirty || invalidCells.length > 0}
+                  className="h-7 px-2 rounded-md text-[12px] font-semibold bg-primary-700 text-white hover:bg-primary-800 disabled:bg-slate-100 disabled:text-slate-400 transition-colors"
+                >
+                  حفظ
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => onAdd(eqId)}
+              title="إضافة معدة جديدة"
+              className="h-7 w-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
+            >
+              <Plus size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemove(eqId)}
+              title="حذف أو نقل المعدة"
+              className="h-7 w-7 flex items-center justify-center rounded-md border border-red-200 text-red-600 hover:bg-red-50 transition-colors"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
         </td>
       </tr>
       {rowError && (
@@ -453,6 +493,7 @@ export default function DayPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { isStale } = useProjectForm();
+  const { user } = useAuth();
   const isStaleRef = useRef(isStale);
   isStaleRef.current = isStale;
 
@@ -467,6 +508,7 @@ export default function DayPage() {
   const [entries, setEntries] = useState<DayGridEntry[]>([]);
   const [lastLogDate, setLastLogDate] = useState<string | null>(null);
   const [gridLoading, setGridLoading] = useState(true);
+  const [filtersDirty, setFiltersDirty] = useState(false);
   const [values, setValues] = useState<Record<number, RowValues>>({});
   const [initial, setInitial] = useState<Record<number, RowValues>>({});
   const [ui, setUi] = useState<Record<number, RowUi>>({});
@@ -479,6 +521,27 @@ export default function DayPage() {
   const [stopNote, setStopNote] = useState("");
   const [stopping, setStopping] = useState(false);
 
+  // نافذة إجراءات الصف: حذف / نقل
+  const [actionTarget, setActionTarget] = useState<DayGridEntry | null>(null);
+  const [actionMode, setActionMode] = useState<"choice" | "transfer">("choice");
+  const [transferProjectId, setTransferProjectId] = useState("");
+  const [transferSectorId, setTransferSectorId] = useState("");
+  const [transferSectors, setTransferSectors] = useState<SectorRow[]>([]);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  // نافذة إضافة معدة جديدة
+  const [addTarget, setAddTarget] = useState<DayGridEntry | null>(null);
+  const [addSectors, setAddSectors] = useState<SectorRow[]>([]);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addForm, setAddForm] = useState({
+    code: "",
+    name: "",
+    projectId: "",
+    sectorId: "",
+    trackingMode: "BOTH" as TrackingMode,
+    meter: "",
+  });
+
   const entriesRef = useRef<DayGridEntry[]>([]);
   entriesRef.current = entries;
   const valuesRef = useRef<Record<number, RowValues>>({});
@@ -489,6 +552,7 @@ export default function DayPage() {
   const savingRef = useRef<Set<number>>(new Set());
   const savedTimersRef = useRef<Map<number, number>>(new Map());
   const focusAfterLoadRef = useRef<number | null>(null);
+  const pendingLoadRef = useRef(false);
   const visibleRef = useRef<DayGridEntry[]>([]);
 
   useEffect(() => {
@@ -538,12 +602,15 @@ export default function DayPage() {
       setLastLogDate(null);
     } finally {
       setGridLoading(false);
+      setFiltersDirty(false);
     }
   }, [date, projectFilter, sectorFilter]);
 
+  // التحميل الأول فقط عند فتح الصفحة — بعد كده زر «بحث» هو اللي يعيد التحميل
   useEffect(() => {
     void loadGrid();
-  }, [loadGrid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     projectOptions()
@@ -573,12 +640,20 @@ export default function DayPage() {
   useEffect(() => {
     const edit = (location.state as { edit?: DailyLog } | null)?.edit;
     if (edit) {
+      pendingLoadRef.current = true;
       focusAfterLoadRef.current = edit.equipmentId;
       setDate(edit.date.slice(0, 10));
       navigate(location.pathname, { replace: true, state: null });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // إعادة تحميل بعد تغيير التاريخ برمجيًا (فتح سجل للتعديل من صفحة أخرى)
+  useEffect(() => {
+    if (!pendingLoadRef.current) return;
+    pendingLoadRef.current = false;
+    void loadGrid();
+  }, [date, loadGrid]);
 
   useEffect(() => {
     const id = focusAfterLoadRef.current;
@@ -1093,6 +1168,178 @@ export default function DayPage() {
     }
   };
 
+  /* ---------- إجراءات الصف: إضافة / حذف / نقل ---------- */
+
+  const openAddDialog = useCallback(
+    (eqId: number) => {
+      const en = entriesRef.current.find((e) => e.equipment.id === eqId);
+      if (!en) return;
+      setAddTarget(en);
+      setAddForm({
+        code: "",
+        name: "",
+        projectId:
+          en.equipment.projectId != null ? String(en.equipment.projectId) : projectFilter,
+        sectorId: en.equipment.sectorId != null ? String(en.equipment.sectorId) : "",
+        trackingMode: "BOTH",
+        meter: "",
+      });
+    },
+    [projectFilter]
+  );
+
+  const openRemoveDialog = useCallback((eqId: number) => {
+    const en = entriesRef.current.find((e) => e.equipment.id === eqId);
+    if (!en) return;
+    setActionTarget(en);
+    setActionMode("choice");
+    setTransferProjectId(en.equipment.projectId != null ? String(en.equipment.projectId) : "");
+    setTransferSectorId(en.equipment.sectorId != null ? String(en.equipment.sectorId) : "");
+  }, []);
+
+  // قطاعات المشروع المختار في نافذة الإضافة
+  useEffect(() => {
+    if (!addTarget) return;
+    const pid = addForm.projectId ? Number(addForm.projectId) : undefined;
+    listSectors(pid)
+      .then(setAddSectors)
+      .catch(() => setAddSectors([]));
+  }, [addTarget, addForm.projectId]);
+
+  // قطاعات المشروع المختار في نافذة النقل
+  useEffect(() => {
+    if (!actionTarget || actionMode !== "transfer" || !transferProjectId) {
+      setTransferSectors([]);
+      return;
+    }
+    listSectors(Number(transferProjectId))
+      .then(setTransferSectors)
+      .catch(() => setTransferSectors([]));
+  }, [actionTarget, actionMode, transferProjectId]);
+
+  const confirmRemoveFromDate = async () => {
+    if (!actionTarget || actionBusy) return;
+    const eq = actionTarget.equipment;
+    setActionBusy(true);
+    try {
+      const r = await removeEquipmentFromDate(eq.id, date);
+      toast.success(
+        `تم إخراج ${eq.code} من المشروع من ${r.fromDate} — حُذف ${r.removedLogs} سجل يومية من هذا اليوم وما بعده`
+      );
+      setEntries((prev) => prev.filter((e) => e.equipment.id !== eq.id));
+      setActionTarget(null);
+    } catch (err) {
+      toast.error(getApiError(err));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const confirmTransfer = async () => {
+    if (!actionTarget || actionBusy) return;
+    if (!transferProjectId) {
+      toast.error("اختر المشروع الجديد");
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const res = await updateEquipment(actionTarget.equipment.id, {
+        projectId: Number(transferProjectId),
+        sectorId: transferSectorId ? Number(transferSectorId) : null,
+      });
+      if ("queued" in res) toast("محفوظ محليًا — هيتنفذ عند المزامنة", { icon: "📴" });
+      else toast.success("تم نقل المعدة");
+      setActionTarget(null);
+      await loadGrid();
+    } catch (err) {
+      toast.error(getApiError(err));
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const submitAddEquipment = async () => {
+    if (addBusy) return;
+    if (!addForm.code.trim() || !addForm.name.trim()) {
+      toast.error("كود واسم المعدة مطلوبان");
+      return;
+    }
+    if (!addForm.projectId) {
+      toast.error("اختر المشروع");
+      return;
+    }
+    setAddBusy(true);
+    try {
+      const projectId = Number(addForm.projectId);
+      const sectorId = addForm.sectorId ? Number(addForm.sectorId) : null;
+      const meter = addForm.meter.trim() === "" ? null : Number(addForm.meter);
+      let equipment;
+      let baseline: DayGridEntry["baseline"] = null;
+
+      if (user?.role === "ROOT") {
+        const res = await registerEquipment({
+          code: addForm.code.trim(),
+          name: addForm.name.trim(),
+          projectId,
+          sectorId,
+          trackingMode: addForm.trackingMode,
+          meterHours: addForm.trackingMode !== "KM" ? meter : null,
+          meterKm: addForm.trackingMode !== "HOURS" ? meter : null,
+        });
+        if ("queued" in res) {
+          toast("اتحفظ محليًا للمزامنة", { icon: "📴" });
+          setAddTarget(null);
+          return;
+        }
+        equipment = res.equipment;
+        const m =
+          addForm.trackingMode === "KM"
+            ? res.meterReset?.km ?? null
+            : res.meterReset?.hours ?? res.meterReset?.km ?? null;
+        if (res.baselineDate && m != null) {
+          baseline = { date: res.baselineDate, meter: m, source: "RESET" };
+        }
+      } else {
+        equipment = await createEquipment({
+          code: addForm.code.trim(),
+          name: addForm.name.trim(),
+          projectId,
+          sectorId,
+          trackingMode: addForm.trackingMode,
+        });
+      }
+
+      const entry: DayGridEntry = {
+        equipment: {
+          id: equipment.id,
+          code: equipment.code,
+          name: equipment.name,
+          trackingMode: equipment.trackingMode,
+          projectId: equipment.projectId ?? null,
+          sectorId: equipment.sectorId ?? null,
+          project: equipment.project ?? null,
+          sector: equipment.sector ?? null,
+        },
+        today: null,
+        previous: null,
+        baseline,
+      };
+      setEntries((prev) =>
+        prev.some((e) => e.equipment.id === entry.equipment.id) ? prev : [entry, ...prev]
+      );
+      const iv = initialValues(entry);
+      setValues((prev) => ({ ...prev, [entry.equipment.id]: iv }));
+      setInitial((prev) => ({ ...prev, [entry.equipment.id]: iv }));
+      setUi((prev) => ({ ...prev, [entry.equipment.id]: { status: "idle", error: null } }));
+      toast.success("تمت إضافة المعدة للشبكة");
+      setAddTarget(null);
+    } catch (err) {
+      toast.error(getApiError(err));
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
   /* ---------- العرض ---------- */
 
   const visibleEntries = useMemo(() => {
@@ -1120,16 +1367,19 @@ export default function DayPage() {
     if (!next || next === date) return;
     if (!confirmDiscard()) return;
     setDate(next);
+    setFiltersDirty(true);
   };
   const changeProjectFilter = (next: string) => {
     if (next === projectFilter) return;
     if (!confirmDiscard()) return;
     setProjectFilter(next);
+    setFiltersDirty(true);
   };
   const changeSectorFilter = (next: string) => {
     if (next === sectorFilter) return;
     if (!confirmDiscard()) return;
     setSectorFilter(next);
+    setFiltersDirty(true);
   };
 
   const toolbarLabelCls = "block text-[11px] font-semibold text-slate-500 mb-0.5";
@@ -1218,12 +1468,24 @@ export default function DayPage() {
           </div>
           <button
             type="button"
+            onClick={() => {
+              if (!confirmDiscard()) return;
+              void loadGrid();
+            }}
+            disabled={gridLoading}
+            className="h-9 flex items-center gap-1.5 bg-white border border-primary-300 text-primary-700 hover:bg-primary-50 disabled:opacity-60 rounded-lg px-4 text-[13px] font-bold transition-colors"
+          >
+            {gridLoading ? <Loader2 size={15} className="animate-spin" /> : <Search size={15} />}
+            بحث
+          </button>
+          <button
+            type="button"
             onClick={() => void handleSaveAll()}
             disabled={savingAll}
             className="h-9 flex items-center gap-1.5 bg-primary-700 hover:bg-primary-800 disabled:opacity-60 text-white rounded-lg px-4 text-[13px] font-bold transition-colors"
           >
             {savingAll ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-            {progress ? `جاري الحفظ ${progress.done} / ${progress.total}` : "حفظ البيانات"}
+            {progress ? `جاري الحفظ ${progress.done} / ${progress.total}` : "حفظ"}
           </button>
           <button
             type="button"
@@ -1258,6 +1520,11 @@ export default function DayPage() {
           {gridLoading && (
             <span className="flex items-center gap-1 text-slate-400">
               <Loader2 size={13} className="animate-spin" /> جاري التحميل...
+            </span>
+          )}
+          {filtersDirty && !gridLoading && (
+            <span className="text-amber-700 font-semibold">
+              التاريخ أو الفلتر اتغيروا — اضغط «بحث» لتحديث البيانات
             </span>
           )}
         </div>
@@ -1380,6 +1647,8 @@ export default function DayPage() {
                     showSector={showSector}
                     onCellChange={updateCell}
                     onSave={saveRow}
+                    onAdd={openAddDialog}
+                    onRemove={openRemoveDialog}
                   />
                 );
               })}
@@ -1456,6 +1725,278 @@ export default function DayPage() {
               >
                 {stopping ? <Loader2 size={15} className="animate-spin" /> : <CalendarOff size={15} />}
                 تأكيد توقف اليوم
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* نافذة إجراءات الصف: حذف / نقل */}
+      {actionTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => !actionBusy && setActionTarget(null)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                  <Trash2 size={18} className="text-red-600" />
+                  حذف أو نقل المعدة
+                </h3>
+                <p className="text-[13px] text-slate-500 mt-1">
+                  <b className="font-mono">{actionTarget.equipment.code}</b> —{" "}
+                  {actionTarget.equipment.name}
+                  {actionTarget.equipment.project?.name
+                    ? ` (${actionTarget.equipment.project.name})`
+                    : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActionTarget(null)}
+                disabled={actionBusy}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {actionMode === "choice" ? (
+              <>
+                <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-[12px] text-red-800 leading-relaxed">
+                  <b>حذف:</b> تخرج المعدة من المشروع من تاريخ <b>{formatDate(date)}</b>، وتُحذف
+                  سجلات اليومية من هذا اليوم وما بعده. سجلات الأيام السابقة تبقى كما هي، والمعدة
+                  نفسها لا تُحذف من النظام.
+                </div>
+                <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-[12px] text-slate-700 leading-relaxed">
+                  <b>نقل:</b> نقل المعدة إلى مشروع/قطاع آخر، مع تسجيل التغيير في سجل الإسناد.
+                </div>
+                <div className="flex flex-wrap items-center gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setActionTarget(null)}
+                    disabled={actionBusy}
+                    className="rounded-lg border border-slate-300 text-slate-600 px-4 py-2 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    إلغاء
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActionMode("transfer")}
+                    disabled={actionBusy}
+                    className="rounded-lg border border-primary-300 text-primary-700 px-4 py-2 text-[13px] font-semibold hover:bg-primary-50 disabled:opacity-60"
+                  >
+                    نقل المعدة…
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void confirmRemoveFromDate()}
+                    disabled={actionBusy}
+                    className="flex items-center gap-2 rounded-lg bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-[13px] font-semibold disabled:opacity-60"
+                  >
+                    {actionBusy ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Trash2 size={15} />
+                    )}
+                    حذف من هذا اليوم وما بعده
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={toolbarLabelCls}>المشروع الجديد</label>
+                    <select
+                      value={transferProjectId}
+                      onChange={(e) => {
+                        setTransferProjectId(e.target.value);
+                        setTransferSectorId("");
+                      }}
+                      className={cn(toolbarFieldCls, "w-full")}
+                    >
+                      <option value="">اختر المشروع…</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className={toolbarLabelCls}>القطاع (اختياري)</label>
+                    <select
+                      value={transferSectorId}
+                      onChange={(e) => setTransferSectorId(e.target.value)}
+                      disabled={!transferProjectId}
+                      className={cn(toolbarFieldCls, "w-full disabled:bg-slate-100")}
+                    >
+                      <option value="">بدون قطاع</option>
+                      {transferSectors.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setActionMode("choice")}
+                    disabled={actionBusy}
+                    className="rounded-lg border border-slate-300 text-slate-600 px-4 py-2 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    رجوع
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void confirmTransfer()}
+                    disabled={actionBusy}
+                    className="flex items-center gap-2 rounded-lg bg-primary-700 hover:bg-primary-800 text-white px-4 py-2 text-[13px] font-semibold disabled:opacity-60"
+                  >
+                    {actionBusy ? <Loader2 size={15} className="animate-spin" /> : null}
+                    تأكيد النقل
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* نافذة إضافة معدة جديدة */}
+      {addTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => !addBusy && setAddTarget(null)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl w-full max-w-lg p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h3 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                <Plus size={18} className="text-primary-700" />
+                إضافة معدة جديدة
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAddTarget(null)}
+                disabled={addBusy}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className={toolbarLabelCls}>كود المعدة</label>
+                <input
+                  value={addForm.code}
+                  onChange={(e) => setAddForm((f) => ({ ...f, code: e.target.value }))}
+                  className={cn(toolbarFieldCls, "w-full")}
+                  placeholder="مثال: GR21"
+                />
+              </div>
+              <div>
+                <label className={toolbarLabelCls}>اسم المعدة</label>
+                <input
+                  value={addForm.name}
+                  onChange={(e) => setAddForm((f) => ({ ...f, name: e.target.value }))}
+                  className={cn(toolbarFieldCls, "w-full")}
+                  placeholder="مثال: لودر"
+                />
+              </div>
+              <div>
+                <label className={toolbarLabelCls}>المشروع</label>
+                <select
+                  value={addForm.projectId}
+                  onChange={(e) =>
+                    setAddForm((f) => ({ ...f, projectId: e.target.value, sectorId: "" }))
+                  }
+                  className={cn(toolbarFieldCls, "w-full")}
+                >
+                  <option value="">اختر المشروع…</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={toolbarLabelCls}>القطاع (اختياري)</label>
+                <select
+                  value={addForm.sectorId}
+                  onChange={(e) => setAddForm((f) => ({ ...f, sectorId: e.target.value }))}
+                  disabled={!addForm.projectId}
+                  className={cn(toolbarFieldCls, "w-full disabled:bg-slate-100")}
+                >
+                  <option value="">بدون قطاع</option>
+                  {addSectors.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={toolbarLabelCls}>وضع التتبع</label>
+                <select
+                  value={addForm.trackingMode}
+                  onChange={(e) =>
+                    setAddForm((f) => ({ ...f, trackingMode: e.target.value as TrackingMode }))
+                  }
+                  className={cn(toolbarFieldCls, "w-full")}
+                >
+                  <option value="BOTH">ساعات وكيلومترات</option>
+                  <option value="HOURS">ساعات فقط</option>
+                  <option value="KM">كيلومترات فقط</option>
+                </select>
+              </div>
+              <div>
+                <label className={toolbarLabelCls}>قراءة العداد (اختياري)</label>
+                <input
+                  type="number"
+                  step="any"
+                  dir="ltr"
+                  value={addForm.meter}
+                  onChange={(e) => setAddForm((f) => ({ ...f, meter: e.target.value }))}
+                  disabled={user?.role !== "ROOT"}
+                  title={user?.role !== "ROOT" ? "إدخال قراءة العداد متاح لـ ROOT فقط" : ""}
+                  className={cn(toolbarFieldCls, "w-full tabular-nums disabled:bg-slate-100")}
+                  placeholder="0"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              تسجيل المعدة وقراءة العداد متاحان لـ ROOT؛ باقي المستخدمين يضيفون المعدة بدون قراءة
+              عداد. المشروع والقطاع المعروضان هما موقع الصف اللي ضغطت عليه.
+            </p>
+            <div className="flex items-center gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setAddTarget(null)}
+                disabled={addBusy}
+                className="rounded-lg border border-slate-300 text-slate-600 px-4 py-2 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-60"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => void submitAddEquipment()}
+                disabled={addBusy}
+                className="flex items-center gap-2 rounded-lg bg-primary-700 hover:bg-primary-800 text-white px-4 py-2 text-[13px] font-semibold disabled:opacity-60"
+              >
+                {addBusy ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                إضافة المعدة
               </button>
             </div>
           </div>

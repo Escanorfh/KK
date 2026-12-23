@@ -24,6 +24,19 @@ export const createEquipmentSchema = z.object({
 
 export const updateEquipmentSchema = createEquipmentSchema.partial();
 
+/**
+ * إخراج المعدة من المشروع من تاريخ معيّن (ROOT/ADMIN):
+ * تُغلق فترة الإسناد المفتوحة، وتُحذف سجلات اليومية من هذا التاريخ وما بعده فقط،
+ * وتبقى كل السجلات السابقة. المعدة نفسها لا تُحذف.
+ */
+export const removeEquipmentFromDateSchema = z.object({
+  date: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "التاريخ غير صحيح")
+    .optional(),
+});
+
 /** استعلام الرقم التسلسلي القادم للمشروع (لصفحة التسجيل). */
 export const nextSerialQuerySchema = z.object({
   projectId: z.coerce

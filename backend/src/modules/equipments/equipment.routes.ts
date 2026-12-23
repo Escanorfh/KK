@@ -13,6 +13,7 @@ import {
   createCategorySchema,
   updateCategorySchema,
   nextSerialQuerySchema,
+  removeEquipmentFromDateSchema,
 } from "./equipment.schemas";
 
 const router = Router();
@@ -75,6 +76,13 @@ router.post(
   "/:id/meter-resets",
   validate(createMeterResetSchema),
   equipmentController.createMeterReset
+);
+// إخراج المعدة من المشروع من تاريخ: حذف سجلات اليومية من التاريخ وما بعده وإبقاء ما قبله
+router.post(
+  "/:id/remove-from-date",
+  requireRole("ROOT", "ADMIN"),
+  validate(removeEquipmentFromDateSchema),
+  equipmentController.removeFromDate
 );
 router.post("/", validate(createEquipmentSchema), equipmentController.create);
 router.put("/:id", validate(updateEquipmentSchema), equipmentController.update);

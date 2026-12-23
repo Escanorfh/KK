@@ -929,6 +929,66 @@ export async function update(
   return equipment;
 }
 
+/**
+ * إخراج المعدة من المشروع من تاريخ معيّن (ROOT/ADMIN):
+ * - تُغلق فترة الإسناد المفتوحة عند بداية ذلك اليوم.
+ * - تُحذف سجلات اليومية من ذلك اليوم وما بعده فقط (الأيام السابقة تبقى).
+ * - تُفرَّغ المعدة من المشروع/القطاع حتى لا تعود للظهور.
+ * المعدة نفسها وسجلاتها السابقة لا تُحذف.
+ */
+export async function removeFromDate(
+  id: number,
+  dateISO: string | undefined,
+  userId: number,
+  scope?: number[] | null
+) {
+  const existing = await prisma.equipment.findUnique({ where: { id } });
+  if (!existing) {
+    throw Object.assign(new Error("المعدة غير موجودة"), { status: 404 });
+  }
+  if (scope && (existing.projectId == null || !scope.includes(existing.projectId))) {
+    throw Object.assign(new Error("المعدة غير مصرح بها"), { status: 404 });
+  }
+  const dayISO = dateISO ?? new Date().toISOString().slice(0, 10);
+  const day = new Date(`${dayISO}T00:00:00.000Z`);
+  if (Number.isNaN(day.getTime())) {
+    throw Object.assign(new Error("التاريخ غير صحيح"), { status: 400 });
+  }
+
+  const result = await prisma.$transaction(async (tx) => {
+    const open = await tx.equipmentAssignment.findFirst({
+      where: { equipmentId: id, effectiveTo: null },
+      orderBy: { effectiveFrom: "desc" },
+    });
+    if (open) {
+      if (open.effectiveFrom >= day) {
+        await tx.equipmentAssignment.delete({ where: { id: open.id } });
+      } else {
+        await tx.equipmentAssignment.update({
+          where: { id: open.id },
+          data: { effectiveTo: day },
+        });
+      }
+    }
+    const removed = await tx.dailyLog.deleteMany({
+      where: { equipmentId: id, date: { gte: day } },
+    });
+    await tx.equipment.update({
+      where: { id },
+      data: { projectId: null, sectorId: null },
+    });
+    return { removedLogs: removed.count };
+  });
+
+  await logAudit(userId, "Equipment", id, "UPDATE", {
+    action: "REMOVE_FROM_DATE",
+    date: dayISO,
+    removedLogs: result.removedLogs,
+  });
+
+  return { equipmentId: id, fromDate: dayISO, removedLogs: result.removedLogs };
+}
+
 export async function trackingReview(scope?: number[] | null) {
   const rows = await prisma.equipment.findMany({
     ...(scope ? { where: { projectId: { in: scope } } } : {}),
