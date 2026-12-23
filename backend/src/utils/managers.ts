@@ -320,8 +320,10 @@ export async function managersStorageInventory(): Promise<{
   let failed = 0;
   for (const meta of metas) {
     try {
-      const balanceBody = await request<unknown>(`/storages/${encodeURIComponent(meta.id)}/balance`);
-      const rawItems = extractArray(balanceBody, ["items", "balances", "results", "data"]);
+      // عقد MMS الحالي: /balance يطلب صنفاً محدداً (يرفض بـ400 بدونه)،
+      // فأصناف المخزن ومعها الرصيد تُقرأ من /items (نداء واحد لكل مخزن).
+      const itemsBody = await request<unknown>(`/storages/${encodeURIComponent(meta.id)}/items`);
+      const rawItems = extractArray(itemsBody, ["items", "balances", "results", "data"]);
       if (rawItems === null) {
         failed++;
         warnings.push({

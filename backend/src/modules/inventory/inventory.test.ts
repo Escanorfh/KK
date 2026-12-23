@@ -1,6 +1,6 @@
 /**
  * اختبارات تكامل مخزون MMS (وحدة inventory) — بلا أي اتصال حقيقي:
- * بديل fetch في الذاكرة يحاكي /storages و/storages/:id/balance بأشكال مختلفة،
+ * بديل fetch في الذاكرة يحاكي /storages و/storages/:id/items بأشكال مختلفة،
  * وprisma مزروع بأدنى حد (scope عبر requireAuth يحتاج userProject — هنا نختبر
  * طبقة managers + controller mapping عبر دوال مباشرة حيثما أمكن).
  *
@@ -65,7 +65,7 @@ test("١) مصفوفة مباشرة من MMS تُحوَّل لDTO ثابت (bala
     if (url.endsWith("/storages")) {
       return jsonResponse(200, [{ id: 5, name: "مخزن الدخيلة الرئيسي" }]);
     }
-    if (url.includes("/storages/5/balance")) {
+    if (url.includes("/storages/5/items")) {
       return jsonResponse(200, [
         { itemId: "IT-1", itemName: "فلتر زيت", unit: "عدد", balance: 42 },
         { itemId: 9, item_name: "زيت محرك", unit: "لتر", balance: "1,250.5", consumed: 10 },
@@ -96,7 +96,7 @@ test("٢) غلاف {data:[...]} وحقول بديلة (quantity/storage_id) تع
     if (url.endsWith("/storages")) {
       return jsonResponse(200, { ok: true, data: [{ storage_id: "ST-7", title: "مخزن الورشة" }] });
     }
-    if (url.includes("/storages/ST-7/balance")) {
+    if (url.includes("/storages/ST-7/items")) {
       return jsonResponse(200, {
         ok: true,
         data: [{ id: "A1", name: "سير كاتينة", quantity: 7, unit_name: "قطعة" }],
@@ -122,10 +122,10 @@ test("٣) فشل مخزن واحد → تحذير جزئي صريح والباق
         { id: 2, name: "مخزن مكسور" },
       ]);
     }
-    if (url.includes("/storages/1/balance")) {
+    if (url.includes("/storages/1/items")) {
       return jsonResponse(200, [{ itemId: "X1", itemName: "صنف سليم", balance: 3 }]);
     }
-    if (url.includes("/storages/2/balance")) {
+    if (url.includes("/storages/2/items")) {
       return jsonResponse(500, { ok: false, message: "upstream boom" });
     }
     return jsonResponse(404, { ok: false, message: "not found" });
@@ -218,4 +218,46 @@ test("٧) توكن مرفوض عند MMS (401) → رسالة باسم المت�
   } finally {
     process.env.MANAGERS_API_TOKEN = TOKEN;
   }
+});
+
+test("٨) عقد MMS الجديد: /balance يرفض بدون صنف، فالعميل يقرأ الأصناف والرصيد من /storages/:id/items", async () => {
+  await installFake();
+  managers.clearManagersCache();
+  let balanceCalls = 0;
+  handler = (url) => {
+    if (url.endsWith("/storages")) {
+      return jsonResponse(200, [{ id: 5, name: "مخزن الدخيلة الرئيسي" }]);
+    }
+    if (url.includes("/balance")) {
+      balanceCalls++;
+      return jsonResponse(400, {
+        ok: false,
+        error: "يرجى تحديد اسم الصنف (item_name) أو كود الصنف (item_code) للبحث عنه وإرجاع رصيده.",
+      });
+    }
+    if (url.includes("/storages/5/items")) {
+      return jsonResponse(200, {
+        ok: true,
+        items: [
+          {
+            id: 11,
+            item_name: "زيت محرك",
+            item_code: "OIL-1",
+            unit: "لتر",
+            balance: 4,
+            storage_id: "5",
+            storage_name: "مخزن الدخيلة الرئيسي",
+          },
+        ],
+      });
+    }
+    return jsonResponse(404, { ok: false, message: "not found" });
+  };
+
+  const inv = await inventoryService.getProjectInventory(8);
+  assert.equal(balanceCalls, 0, "لا يجب نداء /balance بعد تغيّر عقد MMS");
+  assert.equal(inv.items.length, 1);
+  assert.equal(inv.items[0].itemName, "زيت محرك");
+  assert.equal(inv.items[0].initialBalance, 4);
+  assert.equal(inv.items[0].storageId, "5");
 });
