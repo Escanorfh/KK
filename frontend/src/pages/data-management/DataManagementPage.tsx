@@ -230,7 +230,8 @@ export default function DataManagementPage() {
   const [sqliteExportErrors, setSqliteExportErrors] = useState<{ done: boolean; errorCount: number } | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const { activeProjectId, activeProjectName } = useAuth();
+  const { activeProjectId, availableProjects } = useAuth();
+  const [dailyExportProjectId, setDailyExportProjectId] = useState<number | "">(activeProjectId ?? "");
   const [lastResult, setLastResult] = useState<{ entity: string; result: ImportResult } | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const [sheetDialog, setSheetDialog] = useState<SheetDialog | null>(null);
@@ -267,6 +268,13 @@ export default function DataManagementPage() {
     loadImports();
   }, [loadStats, loadImports]);
 
+  // فلتر المشروع لتصدير السجل اليومي (بدل مشروع نشط عام)
+  useEffect(() => {
+    if (dailyExportProjectId === "" && availableProjects.length > 0) {
+      setDailyExportProjectId(availableProjects[0].id);
+    }
+  }, [availableProjects, dailyExportProjectId]);
+
   const handleExport = async (entity: string) => {
     setBusy(`export:${entity}`);
     try {
@@ -289,14 +297,15 @@ export default function DataManagementPage() {
 
   // زر تصدير كارت «السجل اليومي»: يصدّر المشروع النشط المختار فقط (ملف المشروع XLSM)
   const handleExportActiveDaily = async () => {
-    if (!activeProjectId) {
-      toast.error("اختر المشروع أولًا من شاشة اختيار المشروع أو من مبدّل المشروع بالأعلى");
+    if (dailyExportProjectId === "") {
+      toast.error("اختر المشروع من الفلتر أولًا");
       return;
     }
+    const projectId = Number(dailyExportProjectId);
     setBusy("export:dailylogs");
-    const projectName = activeProjectName || `مشروع ${activeProjectId}`;
+    const projectName = availableProjects.find((p) => p.id === projectId)?.name || `مشروع ${projectId}`;
     try {
-      const res = await api.get(`/data/export-project/${activeProjectId}`, {
+      const res = await api.get(`/data/export-project/${projectId}`, {
         responseType: "blob",
       });
       const url = URL.createObjectURL(res.data);
@@ -313,7 +322,7 @@ export default function DataManagementPage() {
         await queueWrite({
           kind: "export-project",
           method: "get",
-          url: `/data/export-project/${activeProjectId}`,
+          url: `/data/export-project/${projectId}`,
           data: { projectName },
         });
         toast("تمت إضافة التصدير إلى قائمة الانتظار — سيتم عند عودة الاتصال", { icon: "📴" });
@@ -696,6 +705,19 @@ export default function DataManagementPage() {
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
+                {card.entity === "dailylogs" && (
+                  <select
+                    value={dailyExportProjectId}
+                    onChange={(e) => setDailyExportProjectId(e.target.value ? Number(e.target.value) : "")}
+                    className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-700 max-w-[160px]"
+                    title="المشروع المصدَّر"
+                  >
+                    <option value="">اختر المشروع…</option>
+                    {availableProjects.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                )}
                 <button
                   onClick={() =>
                     card.entity === "dailylogs"

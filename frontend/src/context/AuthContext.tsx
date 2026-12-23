@@ -62,24 +62,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   // ── Active Project Context (Phase B) ──
-  const [activeProjectId, setActiveProjectIdState] = useState<number | null>(() => {
-    try {
-      const raw = localStorage.getItem(ACTIVE_PROJECT_KEY);
-      const parsed = raw ? (JSON.parse(raw) as { id?: number }) : null;
-      return parsed?.id ?? null;
-    } catch {
-      return null;
-    }
-  });
-  const [activeProjectName, setActiveProjectName] = useState<string | null>(() => {
-    try {
-      const raw = localStorage.getItem(ACTIVE_PROJECT_KEY);
-      const parsed = raw ? (JSON.parse(raw) as { name?: string }) : null;
-      return parsed?.name ?? null;
-    } catch {
-      return null;
-    }
-  });
+  // اختيار المشروع بقى من فلاتر الصفحات — لا سياق مشروع عام يُحفظ بين الجلسات
+  const [activeProjectId, setActiveProjectIdState] = useState<number | null>(null);
+  const [activeProjectName, setActiveProjectName] = useState<string | null>(null);
   const [availableProjects, setAvailableProjects] = useState<Project[]>([]);
   const [availableSectors, setAvailableSectors] = useState<{ id: number; name: string }[]>([]);
   const [activeSectorId, setActiveSectorId] = useState<number | null>(() => {

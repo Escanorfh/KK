@@ -10,17 +10,25 @@ import toast from "react-hot-toast";
 
 /**
  * مخزون المشروع — البيانات من نظام المديرين (MMS) عبر Backend EFMS فقط.
- * المشروع النشط من الـ context الرسمي؛ بدون مشروع لا يُرسل أي طلب.
+ * المشروع يُختار من فلتر الصفحة (لا صفحة اختيار مشروع منفصلة)؛ بدون مشروع لا يُرسل أي طلب.
  * أخطاء MMS تظهر صراحةً مع زر إعادة محاولة — لا بيانات وهمية ولا قائمة فارغة صامتة.
  */
 export default function ProjectInventoryPage() {
-  const { activeProjectId, activeProjectName } = useAuth();
+  const { activeProjectId, availableProjects } = useAuth();
+  const [projectId, setProjectId] = useState<number | "">(activeProjectId ?? "");
   const [data, setData] = useState<ProjectInventoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // افتراضيًا أول مشروع متاح لما تكون القائمة جاهزة (المستخدم يقدر يغيّره من الفلتر)
+  useEffect(() => {
+    if (projectId === "" && availableProjects.length > 0) {
+      setProjectId(availableProjects[0].id);
+    }
+  }, [availableProjects, projectId]);
+
   const loadData = useCallback(async () => {
-    if (activeProjectId == null) {
+    if (projectId === "") {
       setLoading(false);
       setError(null);
       setData(null);
@@ -29,7 +37,7 @@ export default function ProjectInventoryPage() {
     setLoading(true);
     setError(null);
     try {
-      const resp = await getProjectInventory(activeProjectId);
+      const resp = await getProjectInventory(Number(projectId));
       setData(resp);
     } catch (err) {
       const msg = getApiError(err);
@@ -39,39 +47,55 @@ export default function ProjectInventoryPage() {
     } finally {
       setLoading(false);
     }
-  }, [activeProjectId]);
+  }, [projectId]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
+  const selectedProjectName = availableProjects.find((p) => p.id === projectId)?.name ?? null;
   const items = data?.items ?? [];
   const warnings = data?.warnings ?? [];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-slate-900">
           مخزون المشروع (البيانات من نظام المديرين)
-          {activeProjectName ? (
+          {selectedProjectName ? (
             <span className="block text-sm font-semibold text-slate-500 mt-1">
-              المشروع: {activeProjectName}
+              المشروع: {selectedProjectName}
             </span>
           ) : null}
         </h1>
-        <button
-          onClick={() => void loadData()}
-          disabled={loading || activeProjectId == null}
-          className="p-2 bg-white border rounded-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
-          title="تحديث المخزون"
-        >
-          <RefreshCw size={20} className={loading ? "animate-spin" : ""} />
-        </button>
+        <div className="flex items-center gap-2">
+          <select
+            value={projectId}
+            onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : "")}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-400"
+            title="اختيار المشروع"
+          >
+            <option value="">اختر المشروع…</option>
+            {availableProjects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => void loadData()}
+            disabled={loading || projectId === ""}
+            className="p-2 bg-white border rounded-lg hover:bg-slate-50 disabled:opacity-50 disabled:cursor-not-allowed"
+            title="تحديث المخزون"
+          >
+            <RefreshCw size={20} className={loading ? "animate-spin" : ""} />
+          </button>
+        </div>
       </div>
 
-      {activeProjectId == null ? (
+      {projectId === "" ? (
         <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-sm">
-          اختر مشروعاً أولاً من صفحة اختيار المشروع لعرض مخزونه.
+          اختر مشروعاً من الفلتر بالأعلى لعرض مخزونه.
         </div>
       ) : loading ? (
         <div className="p-8 flex justify-center items-center gap-2">
