@@ -2062,159 +2062,283 @@ export async function stats() {
   };
 }
 
+/** مسار قالب BaseTemplate.xlsm (نفس مصنف SIDI BARANI NEW.xlsm بنفس VBA) مع دعم التشغيل من مجلد backend أو جذر المستودع أو Vercel. */
+function resolveBaseTemplatePath(): string | null {
+  const rel = path.join("templates", "BaseTemplate.xlsm");
+  const candidates = [
+    path.join(process.cwd(), rel),
+    path.join(process.cwd(), "backend", rel),
+    path.resolve(__dirname, "..", "..", "..", rel),
+    path.resolve(__dirname, "..", "..", "templates", "BaseTemplate.xlsm"),
+  ];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch {
+      // تجاهل مسار غير قابل للوصول
+    }
+  }
+  return null;
+}
+
+/** تحويل تاريخ (UTC midnight من Prisma @db.Date) إلى رقم تاريخ Excel 1900. */
+function toExcelSerial(date: Date): number {
+  const utc = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+  return Math.round((utc - Date.UTC(1899, 11, 30)) / 86_400_000);
+}
+
+type SheetCell = XLSX.CellObject & { s?: unknown };
+
+/** كتابة قيمة في خلية مع الحفاظ على تنسيق الخلية الموجود في القالب. */
+function putCell(ws: XLSX.WorkSheet, r: number, c: number, value: unknown): void {
+  const addr = XLSX.utils.encode_cell({ r, c });
+  const prev = ws[addr] as SheetCell | undefined;
+  if (value === null || value === undefined || value === "") {
+    // خلية فاضية: لا نمسح التنسيق (الحدود/التعبئة) حتى يظل الشكل مثل القالب
+    if (prev && prev.s) ws[addr] = { t: "s", v: "", s: prev.s } as XLSX.CellObject;
+    else delete ws[addr];
+    return;
+  }
+  ws[addr] = {
+    t: typeof value === "number" ? "n" : "s",
+    v: value as string | number,
+    ...(prev && prev.s ? { s: prev.s } : {}),
+  } as XLSX.CellObject;
+}
+
+/** تفريغ صفوف قديمة من القالب؛ keepStyle يحافظ على تنسيق الخلايا (شيتات التقارير). */
+function clearSheetRange(ws: XLSX.WorkSheet, fromRow: number, toRow: number, maxCol: number, keepStyle = true): void {
+  for (let r = fromRow; r <= toRow; r++) {
+    for (let c = 0; c <= maxCol; c++) {
+      if (keepStyle) {
+        putCell(ws, r, c, "");
+      } else {
+        delete ws[XLSX.utils.encode_cell({ r, c })];
+      }
+    }
+  }
+}
+
+/**
+ * تصدير مشروع كملف XLSM بنفس هيكل وVBA مصنف SIDI BARANI NEW.xlsm:
+ * - Sheet2: كل السجلات اليومية (17 عمود: م، كود المعدة، الصلاحية، ساعات التشغيل،
+ *   عداد الساعات، عداد الكياومترات، اسم السائق 100/200، السولار، الانتاجية،
+ *   الملاحظات، الساعة، الكيلو، المشروع، التاريخ، القطاع) — مصدر شيت day.
+ * - Sheet3: كل أوامر الشغل + أصنافها (A..Q بيانات الأمر، R..AB صفوف الأصناف) — مصدر شيت work.
+ * - day: واجهة اليوم التالي جاهزة للتسجيل (كما في الملف المرجعي).
+ * - work/Sheet4/HELP/الشيتات البيانية وVBA تبقى كما في القالب.
+ */
 export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: Buffer; filename: string }> {
   const project = await prisma.project.findUnique({ where: { id: projectId } });
   if (!project) throw Object.assign(new Error("المشروع غير موجود"), { status: 404 });
 
-  const templatePath = path.join(process.cwd(), "templates", "BaseTemplate.xlsm");
-  let workbook: ReturnType<typeof XLSX.readFile>;
-  try {
+  const templatePath = resolveBaseTemplatePath();
+  let workbook: XLSX.WorkBook;
+  if (templatePath) {
     workbook = XLSX.readFile(templatePath, { bookVBA: true, cellStyles: true });
-  } catch {
-    // القالب غير موجود في المستودع/الاستضافة (كان يعطي 500 دائمًا):
-    // نبدأ من مصنّف فارغ بشيتي day/work — الكود التالي يملأ الصفوف كما هو.
+  } else {
+    // القالب غير موجود (نقص نشر) — لا نعيد ملفًا فارغًا بصمت بل نكمل بمصنف بسيط
     workbook = XLSX.utils.book_new();
-    for (const sheetName of ["day", "work"]) {
+    for (const sheetName of ["day", "work", "Sheet2", "Sheet3"]) {
       XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([]), sheetName);
     }
   }
 
-  const logs = await prisma.dailyLog.findMany({
-    where: { projectId },
-    include: { equipment: { include: { project: true, sector: true } } },
-    orderBy: [{ date: "asc" }, { id: "asc" }],
-  });
+  const [logs, orders, equipments] = await Promise.all([
+    prisma.dailyLog.findMany({
+      where: { projectId },
+      include: { equipment: { include: { project: true, sector: true } } },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
+    }),
+    prisma.maintenance.findMany({
+      where: { projectId },
+      include: { equipment: { include: { sector: true } }, workParts: { orderBy: { id: "asc" } } },
+      orderBy: [{ date: "asc" }, { id: "asc" }],
+    }),
+    prisma.equipment.findMany({
+      where: { projectId },
+      include: { sector: true },
+      orderBy: [{ serialNumber: "asc" }, { code: "asc" }],
+    }),
+  ]);
 
-  const orders = await prisma.maintenance.findMany({
-    where: { projectId },
-    include: { equipment: true, workParts: true },
-    orderBy: [{ date: "asc" }, { id: "asc" }],
-  });
+  const schedules = equipments.length
+    ? await prisma.partSchedule.findMany({
+        where: { equipmentId: { in: equipments.map((e) => e.id) } },
+        select: { equipmentId: true, partName: true, interval: true, unit: true },
+        orderBy: { id: "asc" },
+      })
+    : [];
 
-  // ===== شيت day (السجل اليومي) - 17 عمود حسب ABO QEER sheet2 =====
-  const daySheet = workbook.Sheets["day"];
-  if (!daySheet) throw Object.assign(new Error("الشيت 'day' غير موجود في القالب"), { status: 500 });
+  // مواعيد تغيير الزيت لكل معدة (ساعة / كيلو) — أعمدة M وN في شيت day/Sheet2
+  const oilByEq = new Map<number, { hours: number | null; km: number | null }>();
+  for (const s of schedules) {
+    const name = norm(s.partName);
+    if (!name.includes("زيت")) continue;
+    const unit = norm(s.unit);
+    const cur = oilByEq.get(s.equipmentId) ?? { hours: null, km: null };
+    if (unit.includes("كيلو")) cur.km = s.interval;
+    else cur.hours = s.interval;
+    oilByEq.set(s.equipmentId, cur);
+  }
 
-  // كتابة الرؤوس في الصف 3 (index 2) إذا لم تكن موجودة
-  DAILYLOG_CSV_HEADERS.forEach((h, colIdx) => {
-    const cellRef = XLSX.utils.encode_cell({ r: 2, c: colIdx });
-    if (!daySheet[cellRef]) daySheet[cellRef] = { t: "s", v: h };
-  });
+  const fmtCond = (c: string | null | undefined) => (c ? CONDITION_AR[c] ?? c : "");
+  const projectDigits = (project.code ?? "").replace(/\D/g, "");
+  const projectBase = projectDigits ? Number.parseInt(projectDigits, 10) * 1_000_000 : 0;
+  const recordNoOf = (log: { id: number; projectCode: string | null }) =>
+    dailyLogRecordNo({ id: log.id, projectCode: log.projectCode ?? project.code });
 
+  // اسم القطاع من لقطة السجل أولًا ثم من علاقة المعدة
+  const sectorNameOf = (snap: string | null | undefined, eqSector?: { name: string } | null) =>
+    snap || eqSector?.name || "";
+
+  // ===== Sheet2: السجلات اليومية (المصدر الخام لشيت day) =====
+  const s2 = workbook.Sheets["Sheet2"];
+  if (!s2) throw Object.assign(new Error("الشيت 'Sheet2' غير موجود في القالب"), { status: 500 });
+  const oldS2 = s2["!ref"] ? XLSX.utils.decode_range(s2["!ref"]) : null;
   logs.forEach((log, i) => {
-    const rowIdx = 4 + i; // بداية البيانات من الصف 4
-    const recordNo = dailyLogRecordNo({
-      id: log.id,
-      projectCode: log.equipment.project?.code ?? project.code ?? "",
-    });
-
-    const row = [
-      recordNo,                                      // 0 م (رقم السجل)
-      log.equipment.code,                            // 1 كود المعدة
-      log.condition ? CONDITION_AR[log.condition] ?? log.condition : "", // 2 الصلاحية
-      log.operatingHours ?? "",                      // 3 ساعات التشغيل
-      log.endMeter ?? "",                            // 4 عداد الساعات
-      "",                                            // 5 عداد الكياومترات (غير متاح)
-      "",                                            // 6 اسم السائق (غير متاح)
-      "",                                            // 7 (عمود فارغ)
-      log.diesel ?? "",                              // 8 السولار
-      log.productivityCount ?? log.productivityType ?? "", // 9 الانتاجية
-      "",                                            // 10 (عمود فارغ)
-      log.notes ?? "",                               // 11 ملاحظات
-      "",                                            // 12 الساعة (غير متاح)
-      "",                                            // 13 الكيلو (غير متاح)
-      log.equipment.project?.name || log.equipment.project?.code || project.name, // 14 المشروع
-      fmtDateMdY(log.date),                          // 15 التاريخ (M/D/YYYY)
-      log.equipment.sector?.name || project.name || "", // 16 القطاع
+    const r = 1 + i; // البيانات تبدأ من الصف 2 (الصف 1 رؤوس ثابتة)
+    const oil = oilByEq.get(log.equipmentId);
+    const isKm = log.equipment.trackingMode === "KM";
+    const row: unknown[] = [
+      recordNoOf(log),
+      log.equipment.code,
+      fmtCond(log.condition),
+      log.operatingHours ?? "",
+      isKm ? "" : log.endMeter ?? "",
+      isKm ? log.endMeter ?? "" : "",
+      "", // اسم السائق 100
+      "", // اسم السائق 200
+      log.diesel ?? "",
+      log.productivityCount ?? (log.productivityType ?? ""),
+      "",
+      log.notes ?? "",
+      oil?.hours ?? "",
+      oil?.km ?? "",
+      log.projectName || project.name,
+      toExcelSerial(log.date),
+      sectorNameOf(log.sectorName, log.equipment.sector),
     ];
-
-    row.forEach((val, colIdx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: rowIdx, c: colIdx });
-      daySheet[cellRef] = {
-        t: typeof val === "number" ? "n" : "s",
-        v: val === null || val === undefined ? "" : val,
-      };
-    });
+    row.forEach((v, c) => putCell(s2, r, c, v));
   });
+  if (oldS2 && oldS2.e.r > logs.length) {
+    clearSheetRange(s2, 1 + logs.length, oldS2.e.r, 16, false);
+  }
+  s2["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, logs.length), c: 16 } });
 
-  // تحديث نطاق البيانات في شيت day
-  const lastDayRow = logs.length > 0 ? 3 + logs.length : 3;
-  const lastDayCol = DAILYLOG_CSV_HEADERS.length - 1;
-  daySheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastDayRow, c: lastDayCol } });
-
-  // ===== شيت work (أوامر الشغل) =====
-  const workSheet = workbook.Sheets["work"];
-  if (!workSheet) throw Object.assign(new Error("الشيت 'work' غير موجود في القالب"), { status: 500 });
-
-  const workHeaders = [
-    "رقم أمر الشغل",
-    "التاريخ",
-    "تاريخ الانتهاء",
-    "كود المعدة",
-    "نوع الأمر",
-    "نوع الصيانة",
-    "الورشة",
-    "العداد",
-    "كم العداد",
-    "الحالة",
-    "نوع العمل",
-    "وصف العطل",
-    "الإجراء",
-    "ملاحظات",
-    // أصناف أمر الشغل: الصنف والكمية كل واحد في عموده (بدل «اسم:كمية» في خلية واحدة)
-    "اسم الصنف",
-    "كود الصنف",
-    "كمية الصنف",
-    "ملاحظات الصنف",
-  ];
-
-  workHeaders.forEach((h, colIdx) => {
-    const cellRef = XLSX.utils.encode_cell({ r: 2, c: colIdx });
-    if (!workSheet[cellRef]) workSheet[cellRef] = { t: "s", v: h };
-  });
-
-  // صف لكل صنف من أصناف أمر الشغل؛ الأمر بدون أصناف ياخد صفًا واحدًا ببيانات الأمر فقط
-  let workRowIdx = 4;
-  orders.forEach((order) => {
-    const orderValues = [
-      order.workOrderNo ?? "",                       // 0
-      fmtDateMdY(order.date),                        // 1
-      order.endDate ? fmtDateMdY(order.endDate) : "", // 2
-      order.equipment.code,                          // 3
-      order.orderType ?? "",                         // 4
-      order.maintenanceType ?? "",                   // 5
-      order.workshop ?? "",                          // 6
-      order.meterReading ?? "",                      // 7
-      order.kmMeter ?? "",                           // 8
-      STATUS_AR[order.status] ?? order.status,       // 9
-      WORKTYPE_AR[order.workType] ?? order.workType, // 10
-      order.description ?? "",                       // 11
-      order.action ?? "",                            // 12
-      order.notes ?? "",                             // 13
-    ];
-    const parts = order.workParts?.length ? order.workParts : [null];
+  // ===== Sheet3: أوامر الشغل + الأصناف (المصدر الخام لشيت work) =====
+  const s3 = workbook.Sheets["Sheet3"];
+  if (!s3) throw Object.assign(new Error("الشيت 'Sheet3' غير موجود في القالب"), { status: 500 });
+  const oldS3 = s3["!ref"] ? XLSX.utils.decode_range(s3["!ref"]) : null;
+  if (oldS3) clearSheetRange(s3, 1, oldS3.e.r, 27, false);
+  let maxOrderNo = 0;
+  for (const o of orders) {
+    if (o.workOrderNo != null && o.workOrderNo > maxOrderNo) maxOrderNo = o.workOrderNo;
+  }
+  let seq = maxOrderNo;
+  let outRow = 1; // من الصف 2
+  for (const o of orders) {
+    const wo = o.workOrderNo != null ? o.workOrderNo : ++seq;
+    const parts = o.workParts.length > 0 ? o.workParts : [null];
+    let partIdx = 0;
     for (const part of parts) {
-      const row = [
-        ...orderValues,
-        part?.name ?? "",                            // 14 اسم الصنف
-        part?.code ?? "",                            // 15 كود الصنف
-        part?.qty ?? "",                             // 16 كمية الصنف
-        part?.notes ?? "",                           // 17 ملاحظات الصنف
+      partIdx++;
+      seq = Math.max(seq, wo) + 1; // رقم فريد لكل صف (R) وأكبر من كل أرقام أوامر الشغل
+      const partSerial = seq;
+      const row: unknown[] = [
+        wo, // A رقم أمر الشغل
+        toExcelSerial(o.date), // B التاريخ
+        o.orderType ?? "", // C داخلي/مامورية
+        o.projectName || project.name, // D المشروع
+        o.equipment.code, // E كود المعدة
+        sectorNameOf(o.sectorName, o.equipment.sector), // F القطاع/المعدات
+        o.meterReading ?? "", // G عداد الساعات
+        o.kmMeter ?? "", // H عداد الكيلومتر
+        o.workshop ?? "", // I الورشة
+        o.endDate ? toExcelSerial(o.endDate) : "", // J تاريخ الخروج
+        o.maintenanceType ?? "", // K نوع الصيانة
+        o.description ?? "", // L الوصف
+        o.action ?? "", // M الاجراء
+        STATUS_AR[o.status] ?? o.status, // N الحالة
+        "", // O الصيانة
+        "", // P المتابعة
+        o.notes ?? "", // Q السائق (ملاحظات الأمر حسب استيراد Sheet3)
+        partSerial, // R رقم صف الصنف
+        partIdx, // S م
+        part?.name ?? "", // T الصنف
+        "", // U
+        "", // V
+        part?.code ?? "", // W الكود
+        part?.qty ?? "", // X الكمية
+        "", // Y
+        "", // Z
+        part?.notes ?? "", // AA ملاحظات
+        "", // AB
       ];
-      row.forEach((val, colIdx) => {
-        const cellRef = XLSX.utils.encode_cell({ r: workRowIdx, c: colIdx });
-        workSheet[cellRef] = {
-          t: typeof val === "number" ? "n" : "s",
-          v: val === null || val === undefined ? "" : val,
-        };
-      });
-      workRowIdx++;
+      row.forEach((v, c) => putCell(s3, outRow, c, v));
+      outRow++;
     }
-  });
+  }
+  if (oldS3 && oldS3.e.r > outRow - 1) clearSheetRange(s3, outRow, oldS3.e.r, 27, false);
+  s3["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, outRow - 1), c: 27 } });
 
-  const lastWorkRow = Math.max(3, workRowIdx - 1);
-  const lastWorkCol = workHeaders.length - 1;
-  workSheet["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastWorkRow, c: lastWorkCol } });
+  // ===== شيت day: يوم جديد جاهز للتسجيل (شكل الملف المرجعي) =====
+  const day = workbook.Sheets["day"];
+  if (!day) throw Object.assign(new Error("الشيت 'day' غير موجود في القالب"), { status: 500 });
+  const oldDay = day["!ref"] ? XLSX.utils.decode_range(day["!ref"]) : null;
+  let nextSerial = Math.max(projectBase, ...logs.map(recordNoOf)) + 1;
+  const lastLogDate = logs.length ? logs[logs.length - 1].date : null;
+  const now = new Date();
+  const nextDaySerial = lastLogDate
+    ? toExcelSerial(lastLogDate) + 1
+    : toExcelSerial(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+
+  // آخر قراءة/حالة لكل معدة من سجلاتها
+  const lastLogByEq = new Map<number, (typeof logs)[number]>();
+  for (const l of logs) lastLogByEq.set(l.equipmentId, l);
+
+  // C3 اسم المشروع، K3 تاريخ اليوم الجديد (نفس خلايا الملف المرجعي)
+  putCell(day, 2, 2, project.name);
+  putCell(day, 2, 10, nextDaySerial);
+  // F3/G3 (نوع الصيانة/الصنف الافتراضي للماكرو) تبقى كما في القالب
+
+  equipments.forEach((eq, i) => {
+    const r = 5 + i; // البيانات تبدأ من الصف 6
+    const last = lastLogByEq.get(eq.id);
+    const oil = oilByEq.get(eq.id);
+    const isKm = eq.trackingMode === "KM";
+    const cond = last ? fmtCond(last.condition) : "";
+    const row: unknown[] = [
+      nextSerial++,
+      eq.code,
+      cond,
+      "", // ساعات التشغيل تُحسب عند الإدخال
+      isKm ? "" : last?.endMeter ?? "",
+      isKm ? last?.endMeter ?? "" : "",
+      "", // اسم السائق نهاري
+      "", // اسم السائق ليلي
+      "", // السولار
+      "", // الانتاجية عدد
+      "", // الانتاجية نوع
+      "", // ملاحظات
+      oil?.hours ?? "", // M معدل تغيير الزيت\الساعة
+      oil?.km ?? "", // N معدل تغيير زيت\كيلومتر
+      project.name, // O المشروع
+      nextDaySerial, // P التاريخ
+      eq.sector?.name ?? "", // Q القطاع
+    ];
+    row.forEach((v, c) => putCell(day, r, c, v));
+    // أعمدة المساعدة R..W تُحسب بواسطة Maintenance macro
+    for (let c = 17; c <= 22; c++) putCell(day, r, c, "");
+  });
+  const dayLastRow = 5 + Math.max(equipments.length, 1) - 1;
+  if (oldDay && oldDay.e.r > dayLastRow) {
+    // الصفوف القديمة من القالب (بيانات مشروع آخر) تُفرغ مع الحفاظ على تنسيقها
+    clearSheetRange(day, 5 + equipments.length, oldDay.e.r, Math.max(oldDay.e.c, 24));
+  }
+  const refEndRow = Math.max(oldDay?.e.r ?? dayLastRow, dayLastRow);
+  const refEndCol = Math.max(oldDay?.e.c ?? 24, 24);
+  day["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: refEndRow, c: refEndCol } });
 
   // كتابة الملف كـ xlsm buffer مع الحفاظ على VBA
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsm", bookVBA: true }) as Buffer;

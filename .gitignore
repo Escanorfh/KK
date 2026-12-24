@@ -25,6 +25,8 @@ ALADABIA.xlsm
 *.xlsm
 *.xlsx
 *.xls
+# قالب تصدير المشروع (لازم يكون داخل المستودع عشان الـ Vercel يضمّنه)
+!backend/templates/BaseTemplate.xlsm
 
 # تصدير قاعدة البيانات — فيه بيانات حقيقية وهاشطات كلمات سر المستخدمين
 backup.sql
