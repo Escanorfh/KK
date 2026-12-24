@@ -55,7 +55,11 @@ function toDtoItem(item: ManagersStorageBalanceItem): ProjectInventoryItemDto {
 export async function getProjectInventory(
   projectId: number
 ): Promise<ProjectInventoryResponse> {
-  let result: { storages: ManagersStorageInventory[]; warnings: { code: string; message: string }[] };
+  let result: {
+    storages: ManagersStorageInventory[];
+    warnings: { code: string; message: string }[];
+    fetchedAt: string;
+  };
   try {
     result = await managersStorageInventory();
   } catch (err) {
@@ -80,7 +84,7 @@ export async function getProjectInventory(
   return {
     projectId,
     source: "MMS",
-    fetchedAt: new Date().toISOString(),
+    fetchedAt: result.fetchedAt,
     items,
     storages,
     warnings,

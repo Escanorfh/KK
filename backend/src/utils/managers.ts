@@ -1,4 +1,8 @@
 const TIMEOUT_MS = 20000;
+const INVENTORY_REQUEST_TIMEOUT_MS = 12000;
+const INVENTORY_CONCURRENCY = 6;
+const INVENTORY_CACHE_TTL_MS = 90 * 1000;
+const INVENTORY_STALE_TTL_MS = 15 * 60 * 1000;
 const PROJECTS_TTL_MS = 5 * 60 * 1000;
 const SECTORS_TTL_MS = 5 * 60 * 1000;
 
@@ -61,11 +65,20 @@ type JsonRecord = Record<string, unknown>;
 
 let projectsCache: { expiresAt: number; data: ManagersProject[] } | null = null;
 let sectorsCache: { expiresAt: number; data: ManagersSector[] } | null = null;
+let inventoryCache: {
+  key: string;
+  fetchedAt: string;
+  expiresAt: number;
+  staleUntil: number;
+  storages: ManagersStorageInventory[];
+  warnings: { code: string; message: string }[];
+} | null = null;
 
 /** يمسح كاش المشاريع والقطاعات — للاختبارات أو بعد تحديث الإعدادات */
 export function clearManagersCache() {
   projectsCache = null;
   sectorsCache = null;
+  inventoryCache = null;
 }
 
 function config() {
@@ -113,7 +126,7 @@ function errorText(body: unknown, fallback: string): string {
 
 async function request<T>(
   path: string,
-  init: { method?: string; body?: unknown } = {}
+  init: { method?: string; body?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
   const { baseUrl, token } = config();
   let res: Response;
@@ -126,7 +139,7 @@ async function request<T>(
         Authorization: `Bearer ${token}`,
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(init.timeoutMs ?? TIMEOUT_MS),
     });
   } catch (err) {
     const cause = (err as { cause?: { message?: string } }).cause?.message;
@@ -294,11 +307,56 @@ function readBalanceItem(raw: JsonRecord, storage: { id: string; name: string | 
 export async function managersStorageInventory(): Promise<{
   storages: ManagersStorageInventory[];
   warnings: { code: string; message: string }[];
+  fetchedAt: string;
 }> {
+  const { baseUrl, token } = config();
+  const cacheKey = `${baseUrl}\n${token}`;
+  const now = Date.now();
+  if (inventoryCache && inventoryCache.key === cacheKey && inventoryCache.expiresAt > now) {
+    return {
+      storages: inventoryCache.storages,
+      warnings: [...inventoryCache.warnings],
+      fetchedAt: inventoryCache.fetchedAt,
+    };
+  }
+
+  const staleFallback = () => {
+    if (
+      inventoryCache &&
+      inventoryCache.key === cacheKey &&
+      inventoryCache.staleUntil > Date.now()
+    ) {
+      return {
+        storages: inventoryCache.storages,
+        warnings: [
+          ...inventoryCache.warnings,
+          {
+            code: "INVENTORY_STALE_CACHE",
+            message:
+              "تعذّر تحديث مخزون نظام المدرين؛ تُعرض آخر نسخة ناجحة مخزّنة مؤقتاً (وقت الجلب الأصلي في fetchedAt).",
+          },
+        ],
+        fetchedAt: inventoryCache.fetchedAt,
+      };
+    }
+    return null;
+  };
+
   const warnings: { code: string; message: string }[] = [];
-  const storagesBody = await request<unknown>("/storages");
+  let storagesBody: unknown;
+  try {
+    storagesBody = await request<unknown>("/storages", {
+      timeoutMs: INVENTORY_REQUEST_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const fallback = staleFallback();
+    if (fallback) return fallback;
+    throw err;
+  }
   const rawStorages = extractArray(storagesBody, ["storages", "items", "results", "data"]);
   if (rawStorages === null) {
+    const fallback = staleFallback();
+    if (fallback) return fallback;
     throw new ManagersApiError(
       "ردّ نظام المدرين لقائمة المخازن غير متوافق مع المتوقع",
       502
@@ -313,49 +371,79 @@ export async function managersStorageInventory(): Promise<{
   }
   if (!metas.length) {
     // قائمة فارغة صريحة من MMS (لا مخازن) — ليست خطأ، وستعرض الواجهة حالة فارغة واضحة
-    return { storages: [], warnings };
+    return { storages: [], warnings, fetchedAt: new Date().toISOString() };
   }
 
-  const results: ManagersStorageInventory[] = [];
+  // نداء /items لكل مخزن بالتوازي مع حد تزامن — كان التنفيذ التسلسلي يستهلك
+  // مهلة الخادم كاملة (20ث × عدد المخازن) فيرجع 504 رغم أن MMS يعمل.
+  const results: (ManagersStorageInventory | null)[] = new Array(metas.length).fill(null);
   let failed = 0;
-  for (const meta of metas) {
-    try {
-      // عقد MMS الحالي: /balance يطلب صنفاً محدداً (يرفض بـ400 بدونه)،
-      // فأصناف المخزن ومعها الرصيد تُقرأ من /items (نداء واحد لكل مخزن).
-      const itemsBody = await request<unknown>(`/storages/${encodeURIComponent(meta.id)}/items`);
-      const rawItems = extractArray(itemsBody, ["items", "balances", "results", "data"]);
-      if (rawItems === null) {
+  let nextIndex = 0;
+
+  async function worker() {
+    while (true) {
+      const index = nextIndex++;
+      if (index >= metas.length) return;
+      const meta = metas[index];
+      try {
+        // عقد MMS الحالي: /balance يطلب صنفاً محدداً (يرفض بـ400 بدونه)،
+        // فأصناف المخزن ومعها الرصيد تُقرأ من /items (نداء واحد لكل مخزن).
+        const itemsBody = await request<unknown>(
+          `/storages/${encodeURIComponent(meta.id)}/items`,
+          { timeoutMs: INVENTORY_REQUEST_TIMEOUT_MS }
+        );
+        const rawItems = extractArray(itemsBody, ["items", "balances", "results", "data"]);
+        if (rawItems === null) {
+          failed++;
+          warnings.push({
+            code: "INVENTORY_PARTIAL_FAILURE",
+            message: `ردّ رصيد المخزن «${meta.name ?? meta.id}» غير متوافق مع المتوقع`,
+          });
+          continue;
+        }
+        const items: ManagersStorageBalanceItem[] = [];
+        for (const entry of rawItems) {
+          if (!entry || typeof entry !== "object") continue;
+          const item = readBalanceItem(entry as JsonRecord, meta);
+          if (item) items.push(item);
+        }
+        results[index] = { storageId: meta.id, storageName: meta.name, items };
+      } catch (err) {
         failed++;
+        const msg = err instanceof Error ? err.message : String(err);
         warnings.push({
           code: "INVENTORY_PARTIAL_FAILURE",
-          message: `ردّ رصيد المخزن «${meta.name ?? meta.id}» غير متوافق مع المتوقع`,
+          message: `تعذّر تحميل رصيد المخزن «${meta.name ?? meta.id}» (${msg.slice(0, 200)})`,
         });
-        continue;
       }
-      const items: ManagersStorageBalanceItem[] = [];
-      for (const entry of rawItems) {
-        if (!entry || typeof entry !== "object") continue;
-        const item = readBalanceItem(entry as JsonRecord, meta);
-        if (item) items.push(item);
-      }
-      results.push({ storageId: meta.id, storageName: meta.name, items });
-    } catch (err) {
-      failed++;
-      const msg = err instanceof Error ? err.message : String(err);
-      warnings.push({
-        code: "INVENTORY_PARTIAL_FAILURE",
-        message: `تعذّر تحميل رصيد المخزن «${meta.name ?? meta.id}» (${msg.slice(0, 200)})`,
-      });
     }
   }
 
-  if (!results.length && failed > 0) {
+  const workerCount = Math.min(INVENTORY_CONCURRENCY, metas.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  const loaded = results.filter((r): r is ManagersStorageInventory => r !== null);
+  const fetchedAt = new Date().toISOString();
+  if (!loaded.length && failed > 0) {
+    const fallback = staleFallback();
+    if (fallback) return fallback;
     throw new ManagersApiError(
       "تعذّر تحميل أرصدة كل مخازن نظام المدرين",
       502
     );
   }
-  return { storages: results, warnings };
+
+  if (failed === 0) {
+    inventoryCache = {
+      key: cacheKey,
+      fetchedAt,
+      expiresAt: now + INVENTORY_CACHE_TTL_MS,
+      staleUntil: now + INVENTORY_STALE_TTL_MS,
+      storages: loaded,
+      warnings: [...warnings],
+    };
+  }
+  return { storages: loaded, warnings, fetchedAt };
 }
 
 /**

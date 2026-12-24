@@ -21,7 +21,7 @@ const baseUrl = "http://127.0.0.1:9/api";
 const originalFetch = globalThis.fetch;
 let fetchInstalled = false;
 
-type RouteHandler = (url: string, init?: RequestInit) => Response;
+type RouteHandler = (url: string, init?: RequestInit) => Response | Promise<Response>;
 
 let handler: RouteHandler | null = null;
 
@@ -260,4 +260,29 @@ test("٨) عقد MMS الجديد: /balance يرفض بدون صنف، فالع�
   assert.equal(inv.items[0].itemName, "زيت محرك");
   assert.equal(inv.items[0].initialBalance, 4);
   assert.equal(inv.items[0].storageId, "5");
+});
+
+test("٩) قراءة /items لكل المخازن بالتوازي — لا تتسلسل فتستهلك مهلة الخادم", async () => {
+  await installFake();
+  managers.clearManagersCache();
+  const metas = [1, 2, 3, 4].map((id) => ({ id, name: `مخزن ${id}` }));
+  handler = async (url) => {
+    if (url.endsWith("/storages")) return jsonResponse(200, metas);
+    for (const meta of metas) {
+      if (url.includes(`/storages/${meta.id}/items`)) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        return jsonResponse(200, [
+          { itemId: `IT-${meta.id}`, itemName: `صنف ${meta.id}`, balance: meta.id },
+        ]);
+      }
+    }
+    return jsonResponse(404, { ok: false, message: "not found" });
+  };
+
+  const started = Date.now();
+  const inv = await inventoryService.getProjectInventory(8);
+  const elapsed = Date.now() - started;
+  assert.equal(inv.items.length, 4);
+  assert.equal(inv.storages.length, 4);
+  assert.ok(elapsed < 400, `المتوقع قراءة متوازية (<400ms) لكن استغرقت ${elapsed}ms`);
 });
