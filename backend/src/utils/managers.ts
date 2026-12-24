@@ -1,6 +1,7 @@
 const TIMEOUT_MS = 20000;
-const INVENTORY_REQUEST_TIMEOUT_MS = 12000;
-const INVENTORY_CONCURRENCY = 6;
+const INVENTORY_LIST_TIMEOUT_MS = 4000;
+const INVENTORY_ITEMS_TIMEOUT_MS = 4000;
+const INVENTORY_CONCURRENCY = 8;
 const INVENTORY_CACHE_TTL_MS = 90 * 1000;
 const INVENTORY_STALE_TTL_MS = 15 * 60 * 1000;
 const PROJECTS_TTL_MS = 5 * 60 * 1000;
@@ -346,7 +347,7 @@ export async function managersStorageInventory(): Promise<{
   let storagesBody: unknown;
   try {
     storagesBody = await request<unknown>("/storages", {
-      timeoutMs: INVENTORY_REQUEST_TIMEOUT_MS,
+      timeoutMs: INVENTORY_LIST_TIMEOUT_MS,
     });
   } catch (err) {
     const fallback = staleFallback();
@@ -390,7 +391,7 @@ export async function managersStorageInventory(): Promise<{
         // فأصناف المخزن ومعها الرصيد تُقرأ من /items (نداء واحد لكل مخزن).
         const itemsBody = await request<unknown>(
           `/storages/${encodeURIComponent(meta.id)}/items`,
-          { timeoutMs: INVENTORY_REQUEST_TIMEOUT_MS }
+          { timeoutMs: INVENTORY_ITEMS_TIMEOUT_MS }
         );
         const rawItems = extractArray(itemsBody, ["items", "balances", "results", "data"]);
         if (rawItems === null) {
@@ -428,7 +429,7 @@ export async function managersStorageInventory(): Promise<{
     const fallback = staleFallback();
     if (fallback) return fallback;
     throw new ManagersApiError(
-      "تعذّر تحميل أرصدة كل مخازن نظام المدرين",
+      `تعذّر تحميل أرصدة كل مخازن نظام المدرين${warnings.length ? `: ${warnings[0].message}` : ""}`,
       502
     );
   }
