@@ -673,14 +673,14 @@ export default function OilAlertsPage() {
                     </td>
                     <td className="px-3 py-2 text-slate-600 max-w-[120px] truncate border-l border-slate-100">{r.projectName || "—"}</td>
                     <td className="px-3 py-2 text-center font-mono text-slate-700 border-l border-slate-100">
-                      {trackingModeAppliesHours(r.trackingMode) ? (
+                      {trackingModeAppliesHours(r.effectiveTrackingMode ?? r.trackingMode) ? (
                         fmtNum(r.currentMeter)
                       ) : (
                         <span className="text-[10px] font-bold text-slate-400">لا ينطبق</span>
                       )}
                     </td>
                     <td className="px-3 py-2 text-center font-mono text-slate-700 border-l border-slate-100">
-                      {!trackingModeAppliesKm(r.trackingMode) ? (
+                      {!trackingModeAppliesKm(r.effectiveTrackingMode ?? r.trackingMode) ? (
                         <span className="text-[10px] font-bold text-slate-400">لا ينطبق</span>
                       ) : r.currentKm == null ? (
                         <span

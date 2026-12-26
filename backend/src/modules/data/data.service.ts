@@ -10,19 +10,26 @@ import {
   buildImportedSnapshot,
   createMasterIndex,
   deriveFilterHoursInterval,
+  deriveFilterKmInterval,
   deriveOilHoursInterval,
+  deriveOilKmInterval,
   detectDailyLogColumns,
   detectDailyLogEquipmentColumns,
   detectOilHoursIntervalColumn,
+  detectOilKmIntervalColumn,
+  detectOilLastChangeColumns,
+  extractSheet2OilHours,
   extractTitleProjectSector,
   extractTitleDate,
   makeColFinder,
   matchProjectId,
   matchSectorId,
   normHeader as norm,
+  oilCodeKey,
   type DailyLogSnapshot,
 } from "./excelImport";
 import { DAILYLOG_CSV_HEADERS, buildDailyLogExportRow, dailyLogRecordNo, fmtDateMdY } from "../dailylogs/dailylogExport";
+import { isEngineOilPart, isOilFilterPart } from "../part-schedules/partSchedule.service";
 
 function fail(message: string, status: number): never {
   throw Object.assign(new Error(message), { status });
@@ -1000,17 +1007,38 @@ export async function importEntity(
     const cCond = col(["الصلاحية", "الحالة"]);
     const cCondNote = col(["ملاحظة الحالة"]);
     const cNotes = col(["ملاحظات"]);
-    // عمود «الساعة» (أو «معدل تغيير الزيت\الساعة») في شيت اليومية — يحدد مدة
-    // تغيير الزيت ديناميكيًا، ومدة الفلتر = نفس القيمة × 2.
+    // عمود «الساعة» (أو «معدل تغيير الزيت\الساعة») في شيت اليومية — احتياطي لو
+    // الشيت المستورد مفيهوش إعدادساعات من SHEET2.
     const cOilIntervalHours = detectOilHoursIntervalColumn(headers);
-    // «اَخر عداد تغيير زيت» — أساس حساب التنبيه حتى لو مفيش أوامر صيانة مستوردة.
-    const cOilLastChange = (() => {
-      const i = headers.findIndex((h) => {
-        const n = norm(h);
-        return n.includes("زيت") && n.includes("عداد") && (n.includes("اخر") || n.includes("تغيير"));
-      });
-      return i === -1 ? null : i;
+    // عمود «الكيلو» (أو «معدل تغيير زيت \كيلو متر») — فترة تغيير الزيت بالكيلومترات.
+    const cOilIntervalKm = detectOilKmIntervalColumn(headers);
+    // المصدر الأساسي لفترات تغيير الزيت هو عمودا «الساعة» و«الكيلو» في شيت SHEET2.
+    // SHEET2 فيه صف لكل معدة لكل يوم، فآخر قيمة للمعدة هي الإعداد الحالي.
+    const sheet2OilHours = (() => {
+      const named = sheets.find((s) => s.name.trim().toLowerCase() === "sheet2");
+      if (named) return extractSheet2OilHours(named.rows);
+      for (const s of sheets) {
+        if (s === chosen) continue;
+        const cfg = extractSheet2OilHours(s.rows);
+        if (cfg) return cfg;
+      }
+      return null;
     })();
+    if (sheet2OilHours) {
+      console.log(
+        `[import:dailylogs] oil intervals from SHEET2: codes=${sheet2OilHours.byCode.size} single=${
+          sheet2OilHours.singleValue ?? "-"
+        } hourCol=${sheet2OilHours.hourColumnIndex} kmCodes=${sheet2OilHours.kmByCode.size} kmSingle=${
+          sheet2OilHours.singleKmValue ?? "-"
+        } kmCol=${sheet2OilHours.kmColumnIndex ?? "-"} codeCol=${sheet2OilHours.codeColumnIndex ?? "-"}`
+      );
+    }
+    // «اَخر عداد تغيير زيت» (ساعات) و«عداد كيلومتر» (كم) — أساس حساب التنبيه حتى
+    // لو مفيش أوامر صيانة مستوردة. شيت RAS EL TEEN ليس فيه رؤوس لهذين العمودين
+    // (أعمدة 19/20)، فيتم التعرف عليهما من الشكل المعروف بدل تجاهلهما.
+    const oilLastChangeCols = detectOilLastChangeColumns(headers);
+    const cOilLastChange = oilLastChangeCols.hoursIndex;
+    const cOilLastChangeKm = oilLastChangeCols.kmIndex;
     // Project/sector come ONLY from the Excel row. Detection is explicit so a
     // missing column produces a warning instead of mapping an unrelated column.
     const layout = detectDailyLogColumns(headers);
@@ -1138,8 +1166,10 @@ export async function importEntity(
     const equipSerialByCode = new Map<string, number>();
     /** (مشروع|رقم تسلسلي) → كود المعدة — لمنع تكرار رقم داخل نفس المشروع. */
     const serialOwner = new Map<string, string>();
-    /** كود المعدة → فترة تغيير زيت المحرك بالساعات كما هي في الشيت. */
+    /** كود المعدة → فترة تغيير زيت المحرك بالساعات كما هي في الشيت/SHEET2. */
     const oilHoursIntervalByCode = new Map<string, number>();
+    /** كود المعدة → فترة تغيير زيت المحرك بالكيلومترات كما هي في الشيت/SHEET2. */
+    const oilKmIntervalByCode = new Map<string, number>();
     /** كود المعدة → آخر عداد تغيير زيت كما هو في الشيت. */
     const oilBaselineByCode = new Map<string, number>();
     /** صفوف اتخطّت لعدم وجود تاريخ صالح — تُذكر أسماؤها في نتيجة الاستيراد. */
@@ -1185,10 +1215,23 @@ export async function importEntity(
           equipSerialByCode.set(code, serialNum);
         }
       }
-      const oilHoursCell = cOilIntervalHours != null ? gn(r, cOilIntervalHours) : null;
-      const oilInterval = deriveOilHoursInterval(oilHoursCell);
+      const selectedOilHours = cOilIntervalHours != null ? gn(r, cOilIntervalHours) : null;
+      // الأولوية لعمود «الساعة» في SHEET2، وبعده عمود الشيت المستورد.
+      const sheet2Hours = sheet2OilHours
+        ? (sheet2OilHours.byCode.get(oilCodeKey(code)) ?? sheet2OilHours.singleValue)
+        : null;
+      const oilInterval = deriveOilHoursInterval(sheet2Hours ?? selectedOilHours);
       if (oilInterval != null) {
         oilHoursIntervalByCode.set(code, oilInterval);
+      }
+      const selectedOilKm = cOilIntervalKm != null ? gn(r, cOilIntervalKm) : null;
+      // الأولوية لعمود «الكيلو» في SHEET2، وبعده عمود الشيت المستورد.
+      const sheet2Km = sheet2OilHours
+        ? (sheet2OilHours.kmByCode.get(oilCodeKey(code)) ?? sheet2OilHours.singleKmValue)
+        : null;
+      const oilKmInterval = deriveOilKmInterval(sheet2Km ?? selectedOilKm);
+      if (oilKmInterval != null) {
+        oilKmIntervalByCode.set(code, oilKmInterval);
       }
       const oilLastCell = cOilLastChange != null ? gn(r, cOilLastChange) : null;
       if (oilLastCell != null && oilLastCell > 0) {
@@ -1245,65 +1288,128 @@ export async function importEntity(
     );
     for (const p of parsed) rememberMeta(p.code, p.projName, p.secName);
 
-    // مواءمة مواعيد الصيانة مع الشيت ديناميكيًا:
-    // - قيمة عمود «الساعة» = فترة تغيير الزيت بالساعات (150 تبقى 150، و2500 تبقى 2500)
-    // - فترة تغيير فلتر الزيت = نفس القيمة × 2 (150 → 300، 2500 → 5000)
+    // مواءمة مواعيد الصيانة مع عمودي «الساعة» و«الكيلو» في SHEET2 ديناميكيًا:
+    // - «الساعة» = فترة تغيير الزيت بالساعات (150 تبقى 150، و2500 تبقى 2500)
+    // - «الكيلو» = فترة تغيير الزيت بالكيلومترات (مثلاً 5000)
+    // - فترة تغيير فلتر الزيت = نفس القيمة × 2 في الوحدتين (150 → 300، 2500 → 5000)
+    // تُحدَّث كل مواعيد الزيت/الفلتر في نفس الوحدة الموجودة للمعدة (بأي اسم مكافئ)
+    // حتى لا يبقى موعد قديم بفترة أصغر ويتغلب على القيمة المستوردة.
+    // لو الاسم المفضل «زيت محرك» مستخدم بالفعل بوحدة أخرى، نستخدم اسمًا بديلًا
+    // (زيت محرك (ساعة) / زيت محرك (كم)) لأن القيد الفريد (equipmentId, partName).
     const OIL_PART_NAME = "زيت محرك";
-    const FILTER_PART_NAME = "فلتر محرك";
-    const OIL_SCHEDULE_NOTE = "فترة زيت المحرك مستوردة من شيت اليومية";
-    const FILTER_SCHEDULE_NOTE = "فترة فلتر المحرك مستوردة من شيت اليومية (الساعة × 2)";
+    const FILTER_PART_NAME = "فلتر زيت";
+    const OIL_HOURS_FALLBACK_NAME = "زيت محرك (ساعة)";
+    const OIL_KM_FALLBACK_NAME = "زيت محرك (كم)";
+    const FILTER_HOURS_FALLBACK_NAME = "فلتر زيت (ساعة)";
+    const FILTER_KM_FALLBACK_NAME = "فلتر زيت (كم)";
+    const OIL_SCHEDULE_NOTE = "فترة زيت المحرك مستوردة من SHEET2 (عمود الساعة)";
+    const FILTER_SCHEDULE_NOTE = "فترة فلتر الزيت مستوردة من SHEET2 (عمود الساعة × 2)";
+    const OIL_KM_SCHEDULE_NOTE = "فترة زيت المحرك مستوردة من SHEET2 (عمود الكيلو)";
+    const FILTER_KM_SCHEDULE_NOTE = "فترة فلتر الزيت مستوردة من SHEET2 (عمود الكيلو × 2)";
     let oilScheduleTouched = 0;
     let filterScheduleTouched = 0;
-    if (oilHoursIntervalByCode.size > 0) {
-      const codesWithInterval = [...oilHoursIntervalByCode.keys()].filter((c) => eqCache.has(c));
+    let oilKmScheduleTouched = 0;
+    let filterKmScheduleTouched = 0;
+    {
+      const hoursCodes = [...oilHoursIntervalByCode.keys()].filter((c) => eqCache.has(c));
+      const kmCodes = [...oilKmIntervalByCode.keys()].filter((c) => eqCache.has(c));
+      const codesWithInterval = [...new Set([...hoursCodes, ...kmCodes])];
       const oilEqIds = [...new Set(codesWithInterval.map((c) => eqCache.get(c)!))];
       if (oilEqIds.length > 0) {
         const existingSchedules = await prisma.partSchedule.findMany({
-          where: {
-            equipmentId: { in: oilEqIds },
-            partName: { in: [OIL_PART_NAME, FILTER_PART_NAME] },
-          },
-          select: { id: true, equipmentId: true, partName: true, interval: true, notes: true },
+          where: { equipmentId: { in: oilEqIds } },
+          select: { id: true, equipmentId: true, partName: true, interval: true, unit: true },
         });
-        const exKey = (equipmentId: number, partName: string) => `${equipmentId}|${partName}`;
-        const exByKey = new Map(
-          existingSchedules.map((e) => [exKey(e.equipmentId, e.partName), e])
-        );
+        const isHourUnit = (unit: string | null | undefined) => String(unit ?? "").includes("ساع");
+        const isKmUnit = (unit: string | null | undefined) => {
+          const u = norm(String(unit ?? ""));
+          return u === norm("كم") || u.includes("كيلو");
+        };
+        const pickPartName = (used: Set<string>, preferred: string, fallback: string) => {
+          if (!used.has(norm(preferred))) {
+            used.add(norm(preferred));
+            return preferred;
+          }
+          if (!used.has(norm(fallback))) {
+            used.add(norm(fallback));
+            return fallback;
+          }
+          let n = 2;
+          while (used.has(norm(`${fallback} ${n}`))) n++;
+          const name = `${fallback} ${n}`;
+          used.add(norm(name));
+          return name;
+        };
         const ops: Promise<unknown>[] = [];
         for (const code of codesWithInterval) {
           const equipmentId = eqCache.get(code)!;
+          const mine = existingSchedules.filter((s) => s.equipmentId === equipmentId);
+          const usedNames = new Set(mine.map((s) => norm(s.partName)));
+          const targets: {
+            interval: number;
+            partName: string;
+            unit: "ساعة" | "كم";
+            note: string;
+            matches: (s: (typeof mine)[number]) => boolean;
+            touched: () => void;
+          }[] = [];
           const raw = oilHoursIntervalByCode.get(code);
           const oilInterval = deriveOilHoursInterval(raw);
-          if (oilInterval == null) continue;
-          const filterInterval = deriveFilterHoursInterval(raw);
-          const targets: {
-            partName: string;
-            interval: number;
-            note: string;
-            onTouched: () => void;
-          }[] = [
-            {
-              partName: OIL_PART_NAME,
+          if (oilInterval != null) {
+            targets.push({
               interval: oilInterval,
+              partName: pickPartName(usedNames, OIL_PART_NAME, OIL_HOURS_FALLBACK_NAME),
+              unit: "ساعة",
               note: OIL_SCHEDULE_NOTE,
-              onTouched: () => {
+              matches: (s) => isHourUnit(s.unit) && isEngineOilPart(s.partName),
+              touched: () => {
                 oilScheduleTouched++;
               },
-            },
-          ];
-          if (filterInterval != null) {
+            });
+            const filterInterval = deriveFilterHoursInterval(raw);
+            if (filterInterval != null) {
+              targets.push({
+                interval: filterInterval,
+                partName: pickPartName(usedNames, FILTER_PART_NAME, FILTER_HOURS_FALLBACK_NAME),
+                unit: "ساعة",
+                note: FILTER_SCHEDULE_NOTE,
+                matches: (s) => isHourUnit(s.unit) && isOilFilterPart(s.partName),
+                touched: () => {
+                  filterScheduleTouched++;
+                },
+              });
+            }
+          }
+          const rawKm = oilKmIntervalByCode.get(code);
+          const oilKmInterval = deriveOilKmInterval(rawKm);
+          if (oilKmInterval != null) {
             targets.push({
-              partName: FILTER_PART_NAME,
-              interval: filterInterval,
-              note: FILTER_SCHEDULE_NOTE,
-              onTouched: () => {
-                filterScheduleTouched++;
+              interval: oilKmInterval,
+              partName: pickPartName(usedNames, OIL_PART_NAME, OIL_KM_FALLBACK_NAME),
+              unit: "كم",
+              note: OIL_KM_SCHEDULE_NOTE,
+              matches: (s) => isKmUnit(s.unit) && isEngineOilPart(s.partName),
+              touched: () => {
+                oilKmScheduleTouched++;
               },
             });
+            const filterKmInterval = deriveFilterKmInterval(rawKm);
+            if (filterKmInterval != null) {
+              targets.push({
+                interval: filterKmInterval,
+                partName: pickPartName(usedNames, FILTER_PART_NAME, FILTER_KM_FALLBACK_NAME),
+                unit: "كم",
+                note: FILTER_KM_SCHEDULE_NOTE,
+                matches: (s) => isKmUnit(s.unit) && isOilFilterPart(s.partName),
+                touched: () => {
+                  filterKmScheduleTouched++;
+                },
+              });
+            }
           }
           for (const target of targets) {
-            const ex = exByKey.get(exKey(equipmentId, target.partName));
-            if (!ex) {
+            const rows = mine.filter(target.matches);
+            if (rows.length === 0) {
               ops.push(
                 prisma.partSchedule
                   .create({
@@ -1311,20 +1417,23 @@ export async function importEntity(
                       equipmentId,
                       partName: target.partName,
                       interval: target.interval,
-                      unit: "ساعة",
+                      unit: target.unit,
                       notes: target.note,
                     },
                   })
-                  .then(target.onTouched)
+                  .then(target.touched)
                   .catch(() => {
-                    // موعد مضاف من مسار آخر بنفس الاسم — لا نكتب فوقه
+                    // اسم مستخدم بالفعل (سباق استيراد) — نتجاهل بأمان بدون كسر الاستيراد
                   })
               );
-            } else if (ex.notes === target.note && ex.interval !== target.interval) {
+              continue;
+            }
+            for (const row of rows) {
+              if (row.interval === target.interval) continue;
               ops.push(
                 prisma.partSchedule
-                  .update({ where: { id: ex.id }, data: { interval: target.interval } })
-                  .then(target.onTouched)
+                  .update({ where: { id: row.id }, data: { interval: target.interval } })
+                  .then(target.touched)
                   .catch(() => {})
               );
             }
@@ -1335,12 +1444,22 @@ export async function importEntity(
     }
     if (oilScheduleTouched > 0) {
       result.warnings.push(
-        `تم ضبط فترة تغيير زيت المحرك لـ ${oilScheduleTouched} معدة من شيت اليومية (الفترة = قيمة عمود «الساعة» ديناميكيًا).`
+        `تم ضبط فترة تغيير زيت المحرك لـ ${oilScheduleTouched} موعد من عمود «الساعة» في SHEET2 (الفترة = القيمة كما هي).`
       );
     }
     if (filterScheduleTouched > 0) {
       result.warnings.push(
-        `تم ضبط فترة تغيير فلتر المحرك لـ ${filterScheduleTouched} معدة من شيت اليومية (الفترة = قيمة عمود «الساعة» × 2).`
+        `تم ضبط فترة تغيير فلتر الزيت لـ ${filterScheduleTouched} موعد من عمود «الساعة» في SHEET2 (الفترة = القيمة × 2).`
+      );
+    }
+    if (oilKmScheduleTouched > 0) {
+      result.warnings.push(
+        `تم ضبط فترة تغيير زيت المحرك بالكيلومترات لـ ${oilKmScheduleTouched} موعد من عمود «الكيلو» في SHEET2 (الفترة = القيمة كما هي).`
+      );
+    }
+    if (filterKmScheduleTouched > 0) {
+      result.warnings.push(
+        `تم ضبط فترة تغيير فلتر الزيت بالكيلومترات لـ ${filterKmScheduleTouched} موعد من عمود «الكيلو» في SHEET2 (الفترة = القيمة × 2).`
       );
     }
 
@@ -1389,6 +1508,45 @@ export async function importEntity(
     if (oilBaselineTouched > 0) {
       result.warnings.push(
         `تم استيراد «آخر عداد تغيير زيت» لـ ${oilBaselineTouched} معدة من شيت اليومية (أساس تنبيهات الزيت).`
+      );
+    }
+
+    // مزامنة فترة الزيت مع سجلات oilSchedules الموجودة (حتى لو مفيش «آخر عداد»
+    // في الشيت) عشان الفترة تفضل ديناميكية في كل شاشات النظام.
+    let oilHoursRowTouched = 0;
+    {
+      const codesWithInterval = [...oilHoursIntervalByCode.keys()].filter((c) => eqCache.has(c));
+      const eqIdsWithInterval = [...new Set(codesWithInterval.map((c) => eqCache.get(c)!))];
+      if (eqIdsWithInterval.length > 0) {
+        const existingOil = await prisma.oilSchedule.findMany({
+          where: { equipmentId: { in: eqIdsWithInterval } },
+          select: { id: true, equipmentId: true, oilType: true, lastChangeMeter: true, intervalHours: true },
+        });
+        const ops: Promise<unknown>[] = [];
+        for (const row of existingOil) {
+          if (!isEngineOilPart(row.oilType)) continue;
+          const code = codesWithInterval.find((c) => eqCache.get(c) === row.equipmentId);
+          if (!code) continue;
+          const interval = deriveOilHoursInterval(oilHoursIntervalByCode.get(code));
+          if (interval == null || row.intervalHours === interval) continue;
+          ops.push(
+            prisma.oilSchedule
+              .update({
+                where: { id: row.id },
+                data: { intervalHours: interval, nextDueMeter: row.lastChangeMeter + interval },
+              })
+              .then(() => {
+                oilHoursRowTouched++;
+              })
+              .catch(() => {})
+          );
+        }
+        for (const c of chunk(ops, 20)) await Promise.all(c);
+      }
+    }
+    if (oilHoursRowTouched > 0) {
+      result.warnings.push(
+        `تم تحديث فترة الزيت المحفوظة لـ ${oilHoursRowTouched} معدة لتطابق عمود «الساعة» في SHEET2.`
       );
     }
 
@@ -2209,11 +2367,11 @@ export async function exportProjectToXlsm(projectId: number): Promise<{ buffer: 
   // مواعيد تغيير الزيت لكل معدة (ساعة / كيلو) — أعمدة M وN في شيت day/Sheet2
   const oilByEq = new Map<number, { hours: number | null; km: number | null }>();
   for (const s of schedules) {
-    const name = norm(s.partName);
-    if (!name.includes("زيت")) continue;
+    // زيت المحرك فقط — «فلتر زيت» لا يجب أن يكتب فوق فترة الزيت في أعمدة M/N
+    if (!isEngineOilPart(s.partName)) continue;
     const unit = norm(s.unit);
     const cur = oilByEq.get(s.equipmentId) ?? { hours: null, km: null };
-    if (unit.includes("كيلو")) cur.km = s.interval;
+    if (unit.includes("كيلو") || unit === norm("كم")) cur.km = s.interval;
     else cur.hours = s.interval;
     oilByEq.set(s.equipmentId, cur);
   }

@@ -5,15 +5,21 @@ import {
   cellText,
   createMasterIndex,
   deriveFilterHoursInterval,
+  deriveFilterKmInterval,
   deriveOilHoursInterval,
+  deriveOilKmInterval,
   detectDailyLogColumns,
   detectDailyLogEquipmentColumns,
   detectOilHoursIntervalColumn,
+  detectOilKmIntervalColumn,
+  detectOilLastChangeColumns,
+  extractSheet2OilHours,
   extractTitleProjectSector,
   extractTitleDate,
   matchProjectId,
   matchSectorId,
   normHeader,
+  oilCodeKey,
 } from "../modules/data/excelImport";
 
 test("detects project and sector columns from the real all_DB header", () => {
@@ -343,4 +349,111 @@ test("dynamic oil/filter intervals: الساعة = oil, and filter = الساع�
   assert.equal(deriveOilHoursInterval(0), null);
   assert.equal(deriveOilHoursInterval(null), null);
   assert.equal(deriveFilterHoursInterval(undefined), null);
+});
+
+test("extractSheet2OilHours: reads per-equipment «الساعة» from SHEET2, last value wins", () => {
+  const rows: unknown[][] = [
+    [71000000, "كود المعدة", "الصلاحية", "ساعات التشغيل", "عداد الساعات", "الساعة", "الكيلو"],
+    [1, "LO57", "صالح", 3, 91, 150, 222],
+    [2, "GR03", "صالح", 3, 88, 150, 222],
+    [3, "lo57", "صالح", 5, 96, 2500, 222],
+  ];
+  const cfg = extractSheet2OilHours(rows);
+  assert.ok(cfg, "expected SHEET2 config to be detected");
+  assert.equal(cfg.hourColumnIndex, 5);
+  assert.equal(cfg.codeColumnIndex, 1);
+  assert.equal(cfg.byCode.get("LO57"), 2500);
+  assert.equal(cfg.byCode.get("GR03"), 150);
+  // rows carry two different values → no blanket single fallback
+  assert.equal(cfg.singleValue, null);
+  assert.equal(oilCodeKey(" lo57 "), "LO57");
+  // 2500 → oil 2500, filter 5000
+  assert.equal(deriveOilHoursInterval(cfg.byCode.get("LO57")), 2500);
+  assert.equal(deriveFilterHoursInterval(cfg.byCode.get("LO57")), 5000);
+});
+
+test("extractSheet2OilHours: single shared value becomes fallback for new equipment codes", () => {
+  const rows: unknown[][] = [
+    ["كود المعدة", "الصلاحية", "الساعة"],
+    ["LO53", "صالح", 150],
+    ["GR03", "صالح", 150],
+  ];
+  const cfg = extractSheet2OilHours(rows);
+  assert.ok(cfg);
+  assert.equal(cfg.byCode.get("LO53"), 150);
+  assert.equal(cfg.singleValue, 150);
+});
+
+test("extractSheet2OilHours: ignores daily reading columns and non-config sheets", () => {
+  const dayHeaders: unknown[][] = [
+    ["م", "كود المعدة", "الصلاحية", "ساعات التشغيل", "عداد الساعات", "معدل تغيير الزيت\\الساعة"],
+    [1, "LO57", "صالح", 3, 91, 150],
+  ];
+  assert.equal(extractSheet2OilHours(dayHeaders), null);
+});
+
+test("detectOilKmIntervalColumn: day header معدل تغيير زيت \\كيلو متر and legacy Sheet2 الكيلو", () => {
+  const dayHeaders = [
+    "كود المعدة",
+    "عداد الكيلومترات",
+    "معدل تغيير الزيت\\الساعة",
+    "معدل تغيير زيت \\كيلو متر",
+  ];
+  assert.equal(detectOilKmIntervalColumn(dayHeaders), 3);
+  const sheet2Headers = ["كود المعدة", "عداد الكياومترات", "الساعة", "الكيلو"];
+  assert.equal(detectOilKmIntervalColumn(sheet2Headers), 3);
+  assert.equal(detectOilKmIntervalColumn(["عداد الكيلومترات", "عداد الكياومترات"]), null);
+});
+
+test("extractSheet2OilHours: reads «الكيلو» per equipment (3217 → 5000)", () => {
+  const rows: unknown[][] = [
+    ["كود المعدة", "الصلاحية", "عداد الساعات", "الساعة", "الكيلو"],
+    ["EX17", "صالح", 5366, 150, 222],
+    ["3217", "متوقف", 3560, 2500, 5000],
+    ["3217", "متوقف", 3560, 2500, 5000],
+    ["LO57", "صالح", 100, 150, 222],
+  ];
+  const cfg = extractSheet2OilHours(rows);
+  assert.ok(cfg);
+  assert.equal(cfg.hourColumnIndex, 3);
+  assert.equal(cfg.kmColumnIndex, 4);
+  assert.equal(cfg.byCode.get("3217"), 2500);
+  assert.equal(cfg.kmByCode.get("3217"), 5000);
+  assert.equal(cfg.byCode.get("EX17"), 150);
+  assert.equal(cfg.kmByCode.get("EX17"), 222);
+  assert.equal(cfg.singleKmValue, null);
+  assert.equal(deriveOilKmInterval(cfg.kmByCode.get("3217")), 5000);
+  assert.equal(deriveFilterKmInterval(cfg.kmByCode.get("3217")), 10000);
+  assert.equal(deriveFilterKmInterval(150), 300);
+  assert.equal(deriveOilKmInterval(0), null);
+});
+
+test("detectOilLastChangeColumns: standard headers and RAS EL TEEN headerless columns 19/20", () => {
+  const standard = Array.from({ length: 21 }, (_, i) => `col${i}`);
+  standard[19] = "اَخر عداد تغيير زيت";
+  standard[20] = "عداد كيلومتر";
+  assert.deepEqual(detectOilLastChangeColumns(standard), { hoursIndex: 19, kmIndex: 20 });
+
+  // RAS EL TEEN day sheet: headers end at col 16, columns 19/20 are blank.
+  const ras: unknown[] = Array.from({ length: 17 }, (_, i) => `col${i}`);
+  ras[1] = "كود المعدة";
+  ras[4] = "عداد ساعات";
+  ras[5] = "عداد الكيلومترات";
+  ras[12] = "الساعة";
+  ras[13] = "الكيلو";
+  ras[15] = "التاريخ";
+  assert.deepEqual(detectOilLastChangeColumns(ras), { hoursIndex: 19, kmIndex: 20 });
+
+  // Standard headers must win even though bare الساعة/الكيلو exist.
+  const sidi = Array.from({ length: 21 }, (_, i) => `col${i}`);
+  sidi[12] = "معدل تغيير الزيت\\الساعة";
+  sidi[13] = "معدل تغيير زيت \\كيلو متر";
+  sidi[19] = "اَخر عداد تغيير زيت";
+  sidi[20] = "عداد كيلومتر";
+  assert.deepEqual(detectOilLastChangeColumns(sidi), { hoursIndex: 19, kmIndex: 20 });
+
+  assert.deepEqual(detectOilLastChangeColumns(["كود المعدة", "عداد الساعات"]), {
+    hoursIndex: null,
+    kmIndex: null,
+  });
 });

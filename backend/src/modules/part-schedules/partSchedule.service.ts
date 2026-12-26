@@ -194,6 +194,8 @@ export interface EquipmentAlert {
   projectName: string | null;
   categoryName: string | null;
   trackingMode: TrackingMode;
+  /** الوضع الفعلي المستخدم في الحساب (قد يتغير لـ HOURS لو فيه موعد زيت بالساعات من الشيت). */
+  effectiveTrackingMode: TrackingMode;
   trackingModeConfirmed: boolean;
   modeUnconfirmed: boolean;
   currentMeter: number | null;
@@ -220,8 +222,12 @@ export function resolveEffectiveTrackingMode(
   mode: TrackingMode,
   confirmed: boolean,
   hasHoursData: boolean,
-  hasKmData: boolean
+  hasKmData: boolean,
+  hasHourOilCriterion = false
 ): TrackingMode {
+  // فيه موعد زيت بالساعات مستورد من الشيت وقراءات ساعات متاحة:
+  // معيار الساعات يبقى هو الحاكم حتى لو وضع التتبع المؤكد كيلومترات فقط.
+  if (mode === "KM" && hasHoursData && hasHourOilCriterion) return "HOURS";
   if (confirmed) return mode;
   if (hasHoursData) return "HOURS";
   if (hasKmData) return "KM";
@@ -754,11 +760,13 @@ export async function alerts(params: {
     const modeConfirmed = eq.trackingModeConfirmed;
     const hasHoursData = hourSources.has(eq.id);
     const hasKmData = kmSources.has(eq.id);
+    const hasHourOilCriterion = oilHourOverrides.has(eq.id);
     const effectiveMode = resolveEffectiveTrackingMode(
       mode,
       modeConfirmed,
       hasHoursData,
-      hasKmData
+      hasKmData,
+      hasHourOilCriterion
     );
     const hoursApplicable = effectiveMode !== "KM";
     const kmApplicable = effectiveMode !== "HOURS";
@@ -820,6 +828,7 @@ export async function alerts(params: {
       projectName: eq.project?.name ?? null,
       categoryName: eq.category?.name ?? null,
       trackingMode: mode,
+      effectiveTrackingMode: effectiveMode,
       trackingModeConfirmed: modeConfirmed,
       modeUnconfirmed: !modeConfirmed,
       currentMeter,

@@ -345,6 +345,42 @@ test("imported equipment falls back to the meter that actually has readings", ()
   assert.equal(resolveEffectiveTrackingMode("KM", true, true, true), "KM");
 });
 
+test("3217 (RAS EL TEEN): hours criterion 2500 h flags oil overdue even for confirmed KM mode", () => {
+  // Sheet row: hours meter 3560, last oil-change hour 638, الساعة 2500 → 116.88%.
+  const oilHours = computeService({
+    interval: 2500,
+    isDefault: false,
+    last: { date: d("2026-12-25"), meter: 638 },
+    currentMeter: 3560,
+  });
+  assert.equal(oilHours.elapsed, 2922);
+  assert.equal(oilHours.percent, 116.88);
+  assert.equal(oilHours.status, "OVERDUE");
+
+  // Sheet row: km meter 3490, last oil-change km 638, الكيلو 5000 → 57.04%.
+  const oilKm = computeService({
+    interval: 5000,
+    isDefault: false,
+    last: { date: d("2026-12-25"), meter: 638 },
+    currentMeter: 3490,
+  });
+  assert.equal(oilKm.elapsed, 2852);
+  assert.equal(oilKm.percent, 57.04);
+  assert.equal(oilKm.status, "SAFE");
+
+  // Imported hour schedule + hours data overrides KM-only (even when confirmed).
+  assert.equal(resolveEffectiveTrackingMode("KM", true, true, true, true), "HOURS");
+  assert.equal(resolveEffectiveTrackingMode("KM", true, true, true, false), "KM");
+  assert.equal(resolveEffectiveTrackingMode("KM", true, false, true, true), "KM");
+  // BOTH keeps evaluating both meters; HOURS is unchanged.
+  assert.equal(resolveEffectiveTrackingMode("BOTH", true, true, true, true), "BOTH");
+  assert.equal(resolveEffectiveTrackingMode("HOURS", true, true, true, true), "HOURS");
+
+  const effective = resolveEffectiveTrackingMode("KM", true, true, true, true);
+  assert.equal(resolveOilAlertState(oilHours, notApplicable(), effective), "HOURS_OVERDUE");
+  assert.equal(resolveOilDueBy(oilHours, notApplicable(), effective), "HOURS");
+});
+
 test("overall labels keep the filter as an oil subset with no standalone filter status", () => {
   const cases: { state: OilAlertState; filterDue: boolean; expected: string }[] = [
     { state: "OK", filterDue: false, expected: "SAFE" },

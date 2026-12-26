@@ -97,6 +97,7 @@ export interface EquipmentAlert {
   projectName: string | null;
   categoryName: string | null;
   trackingMode: TrackingMode;
+  effectiveTrackingMode?: TrackingMode;
   trackingModeConfirmed: boolean;
   modeUnconfirmed: boolean;
   currentMeter: number | null;

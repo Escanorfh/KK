@@ -63,6 +63,32 @@ export function detectOilHoursIntervalColumn(headers: unknown[]): number | null 
   return bare === -1 ? null : bare;
 }
 
+/**
+ * Detect the kilometers column that drives oil/filter change intervals:
+ * - day sheets: «معدل تغيير زيت \كيلو متر» (oil + change/rate + km)
+ * - legacy Sheet2: bare «الكيلو» / «كيلو» column
+ *
+ * «عداد الكيلومترات» / «عداد الكياومترات» must never match: they are daily readings.
+ */
+export function detectOilKmIntervalColumn(headers: unknown[]): number | null {
+  const norms = headers.map(normHeader);
+  const isKmWord = (n: string) => n.includes("كيلو") || n === normHeader("كم");
+  const explicit = norms.findIndex(
+    (n) =>
+      n.includes("زيت") &&
+      isKmWord(n) &&
+      (n.includes("معدل") || n.includes("تغيير") || n.includes("تغير"))
+  );
+  if (explicit !== -1) return explicit;
+  const bare = norms.findIndex(
+    (n) =>
+      n === normHeader("الكيلو") ||
+      n === normHeader("كيلو") ||
+      n === normHeader("الكيلومتر")
+  );
+  return bare === -1 ? null : bare;
+}
+
 /** Round an interval to 2 decimals (same convention used by imported schedules). */
 export function roundHoursInterval(value: number): number {
   return Math.round(value * 100) / 100;
@@ -80,6 +106,167 @@ export function deriveFilterHoursInterval(rawOilHours: number | null | undefined
   const oil = deriveOilHoursInterval(rawOilHours);
   if (oil == null) return null;
   return roundHoursInterval(oil * FILTER_INTERVAL_MULTIPLIER);
+}
+
+/** Oil-change interval in kilometers = value in the «الكيلو» column as-is. */
+export function deriveOilKmInterval(raw: number | null | undefined): number | null {
+  if (raw == null || !Number.isFinite(raw) || raw <= 0) return null;
+  return roundHoursInterval(raw);
+}
+
+/** Oil-filter change interval in kilometers = «الكيلو» × 2 (e.g. 5000 → 10000). */
+export function deriveFilterKmInterval(rawOilKm: number | null | undefined): number | null {
+  const km = deriveOilKmInterval(rawOilKm);
+  if (km == null) return null;
+  return roundHoursInterval(km * FILTER_INTERVAL_MULTIPLIER);
+}
+
+/** Normalized equipment-code key so "LO57" and " lo57 " match between sheets. */
+export function oilCodeKey(code: unknown): string {
+  return String(code ?? "")
+    .trim()
+    .replace(/\s+/g, "")
+    .toUpperCase();
+}
+
+function parseHoursValue(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) && v > 0 ? v : null;
+  const raw = String(v ?? "").trim();
+  if (!raw) return null;
+  const ascii = raw.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  const cleaned = ascii.replace(/,/g, "").replace(/[^\d.]+/g, "");
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export interface SheetOilHoursConfig {
+  /** equipment code (normalized) → latest positive value in the «الساعة» column. */
+  byCode: Map<string, number>;
+  /** When every row carries the same value, that value (fallback for new codes). */
+  singleValue: number | null;
+  /** equipment code (normalized) → latest positive value in the «الكيلو» column. */
+  kmByCode: Map<string, number>;
+  /** When every row carries the same km value, that value (fallback for new codes). */
+  singleKmValue: number | null;
+  headerRowIndex: number;
+  hourColumnIndex: number;
+  kmColumnIndex: number | null;
+  codeColumnIndex: number | null;
+}
+
+/**
+ * Read the oil-change intervals from the legacy SHEET2 settings sheet:
+ * - «الساعة» column → oil hours interval (filter = × 2)
+ * - «الكيلو» column → oil km interval (filter = × 2)
+ * SHEET2 has one row per equipment per day, so the LAST value for each
+ * equipment code is the current setting. Bare headers only — never
+ * «ساعات التشغيل», «عداد الساعات» or «عداد الكياومترات».
+ */
+export function extractSheet2OilHours(rows: unknown[][]): SheetOilHoursConfig | null {
+  const isBareHoursHeader = (v: unknown) => {
+    const n = normHeader(v);
+    return n === normHeader("الساعة") || n === normHeader("ساعة");
+  };
+  const isBareKmHeader = (v: unknown) => {
+    const n = normHeader(v);
+    return n === normHeader("الكيلو") || n === normHeader("كيلو") || n === normHeader("الكيلومتر");
+  };
+  let headerRowIndex = -1;
+  let hourColumnIndex = -1;
+  let kmColumnIndex: number | null = null;
+  let codeColumnIndex: number | null = null;
+  const scanLimit = Math.min(rows.length, 20);
+  for (let i = 0; i < scanLimit; i++) {
+    const r = rows[i] ?? [];
+    const hCol = r.findIndex(isBareHoursHeader);
+    if (hCol === -1) continue;
+    const kCol = r.findIndex(isBareKmHeader);
+    const cCol = makeColFinder(r)(DAILYLOG_EQUIPMENT_CODE_ALIASES);
+    if (headerRowIndex === -1 || (cCol != null && codeColumnIndex == null)) {
+      headerRowIndex = i;
+      hourColumnIndex = hCol;
+      kmColumnIndex = kCol === -1 ? null : kCol;
+      codeColumnIndex = cCol;
+      if (cCol != null) break;
+    }
+  }
+  if (headerRowIndex === -1) return null;
+
+  const byCode = new Map<string, number>();
+  const kmByCode = new Map<string, number>();
+  const distinct = new Set<number>();
+  const kmDistinct = new Set<number>();
+  for (let i = headerRowIndex + 1; i < rows.length; i++) {
+    const r = rows[i] ?? [];
+    const hours = parseHoursValue(r[hourColumnIndex]);
+    const km = kmColumnIndex != null ? parseHoursValue(r[kmColumnIndex]) : null;
+    const code = codeColumnIndex != null ? oilCodeKey(r[codeColumnIndex]) : "";
+    if (hours != null) {
+      distinct.add(hours);
+      if (code) byCode.set(code, hours);
+    }
+    if (km != null) {
+      kmDistinct.add(km);
+      if (code) kmByCode.set(code, km);
+    }
+  }
+  const singleValue = distinct.size === 1 ? [...distinct][0] : null;
+  const singleKmValue = kmDistinct.size === 1 ? [...kmDistinct][0] : null;
+  return {
+    byCode,
+    singleValue,
+    kmByCode,
+    singleKmValue,
+    headerRowIndex,
+    hourColumnIndex,
+    kmColumnIndex,
+    codeColumnIndex,
+  };
+}
+
+export interface OilLastChangeColumns {
+  /** «اَخر عداد تغيير زيت» (hours baseline), or null when not recognized. */
+  hoursIndex: number | null;
+  /** «عداد كيلومتر» (km baseline), or null when not recognized. */
+  kmIndex: number | null;
+}
+
+/**
+ * Detect the last oil-change baseline columns.
+ * Header-driven for the standard day sheets (SIDI BARANI and co.).
+ * Headerless fallback for the RAS EL TEEN layout: its day sheet has bare
+ * «الساعة» / «الكيلو» interval headers but no headers on the trailing
+ * calculated columns, where 19 = last oil-change hours and 20 = last oil-change km.
+ */
+export function detectOilLastChangeColumns(headers: unknown[]): OilLastChangeColumns {
+  const norms = headers.map(normHeader);
+  const hIdx = norms.findIndex(
+    (n) => n.includes("زيت") && n.includes("عداد") && (n.includes("اخر") || n.includes("تغيير"))
+  );
+  const kIdx = norms.findIndex(
+    (n) =>
+      n.includes("عداد") &&
+      (n.includes("كيلومتر") || n.includes("كيلو متر")) &&
+      !n.includes("كيلومترات")
+  );
+  if (hIdx !== -1 || kIdx !== -1) {
+    return {
+      hoursIndex: hIdx === -1 ? null : hIdx,
+      kmIndex: kIdx === -1 ? null : kIdx,
+    };
+  }
+  const hasBareHours = norms.some(
+    (n) => n === normHeader("الساعة") || n === normHeader("ساعة")
+  );
+  const hasBareKm = norms.some(
+    (n) => n === normHeader("الكيلو") || n === normHeader("كيلو")
+  );
+  const blank = (i: number) => !normHeader(headers[i]);
+  if (hasBareHours && hasBareKm && blank(19) && blank(20)) {
+    return { hoursIndex: 19, kmIndex: 20 };
+  }
+  return { hoursIndex: null, kmIndex: null };
 }
 
 /** Same normalization the Excel importer has always used for headers. */
