@@ -38,33 +38,33 @@ function bodyOf(fnName: string): string {
   return serviceSrc.slice(start, next > 0 ? next : undefined);
 }
 
-test("dayGrid: يقيّد السجلات بنفس نطاق المشاريع (scopeOr)", () => {
+test("dayGrid: يقيّد المعدات بنفس نطاق المشاريع (scopeOr)", () => {
   const body = bodyOf("dayGrid");
   assert.match(body, /const own = scopeOr\(scope\)/);
-  assert.match(body, /if \(own\) baseAnd\.push\(\{ equipment: \{ OR: own \} \}\)/);
+  assert.match(body, /if \(own\) eqAnd\.push\(\{ OR: own \}\)/);
 });
 
-test("dayGrid: فلتر المشروع والقطاع على لقطة السجل نفسها (وليس إسناد المعدة الحالي)", () => {
+test("dayGrid: فلتر المشروع والقطاع على إسناد المعدة الحالي — النقل يخفيها من المشروع القديم", () => {
   const body = bodyOf("dayGrid");
-  assert.match(body, /if \(projectId\) baseAnd\.push\(\{ projectId \}\)/);
-  assert.match(body, /if \(sectorId\) baseAnd\.push\(\{ sectorId \}\)/);
-  // استعلام المعدات نفسه لا يُفلتر بالمشروع/القطاع الحاليين
-  assert.doesNotMatch(body, /prisma\.equipment\.findMany\(\{\s*where: \{ AND:/);
+  assert.match(body, /if \(projectId\) eqAnd\.push\(\{ projectId \}\)/);
+  assert.match(body, /if \(sectorId\) eqAnd\.push\(\{ sectorId \}\)/);
+  assert.match(body, /const baseWhere: Prisma\.DailyLogWhereInput = eqAnd\.length \? \{ equipment: equipmentWhere \} : \{\}/);
+  assert.match(body, /projectId: \{ not: null \}/);
 });
 
-test("dayGrid: صفوف الشبكة مصدرها آخر يوم مسجّل قبل التاريخ + سجلات اليوم", () => {
+test("dayGrid: صفوف الشبكة مصدرها آخر سجل سابق لكل معدة + سجلات اليوم (ترحيل بدون تغيير)", () => {
   const body = bodyOf("dayGrid");
   assert.match(body, /prisma\.dailyLog\.findFirst\(/);
   assert.match(body, /orderBy: \[\{ date: "desc" \}, \{ id: "desc" \}\]/);
-  assert.match(body, /lastDayLogs/);
-  assert.match(body, /for \(const log of lastDayLogs\) rowIds\.add\(log\.equipmentId\)/);
+  assert.match(body, /distinct: \["equipmentId"\]/);
+  assert.match(body, /for \(const log of prevLogs\) rowIds\.add\(log\.equipmentId\)/);
   assert.match(body, /for \(const log of todayLogs\) rowIds\.add\(log\.equipmentId\)/);
   assert.match(body, /lastLogDate: lastLogDate \? isoDay\(lastLogDate\) : null/);
 });
 
-test("dayGrid: عدد ثابت من الاستعلامات (بدون findFirst داخل حلقة لكل معدة)", () => {
+test("dayGrid: عدد ثابت من الاستعلامات (بدون استعلام لكل معدة)", () => {
   const body = bodyOf("dayGrid");
-  assert.match(body, /prisma\.dailyLog\.groupBy/);
+  assert.match(body, /prisma\.dailyLog\.findMany/);
   assert.match(body, /new Map/);
 });
 
@@ -91,4 +91,14 @@ test("pickMeterBaseline: يتجاهل القيم الفارغة ويرجع null 
     pickMeterBaseline(empty, { date: new Date("2026-12-11T00:00:00.000Z"), meter: 10 }),
     { date: new Date("2026-12-11T00:00:00.000Z"), meter: 10, source: "RESET" },
   );
+});
+
+test("carryForwardMissingDays: موجودة وتُنشئ سجلات الأيام الناقصة بنفس الصلاحية والعداد", () => {
+  const start = serviceSrc.indexOf("export async function carryForwardMissingDays");
+  assert.ok(start >= 0, "carryForwardMissingDays غير موجودة");
+  const body = serviceSrc.slice(start, start + 1800);
+  assert.match(body, /skipDuplicates: true/);
+  assert.match(body, /endMeter: last\.endMeter/);
+  assert.match(body, /condition: last\.condition/);
+  assert.match(serviceSrc, /await carryForwardMissingDays\(input\.equipmentId, date, userId\);\s*\n\s*await assertNoMissingDay\(input\.equipmentId, date\)/);
 });

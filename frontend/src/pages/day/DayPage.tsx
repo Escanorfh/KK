@@ -1079,14 +1079,8 @@ export default function DayPage() {
   /* ---------- «اليوم متوقف» ---------- */
 
   const stopTargets = useMemo(() => {
-    if (!lastLogDate) return [];
-    return entries.filter(
-      (en) =>
-        en.previous &&
-        en.previous.date.slice(0, 10) === lastLogDate &&
-        !recorded.has(en.equipment.id)
-    );
-  }, [entries, lastLogDate, recorded]);
+    return entries.filter((en) => en.previous && !recorded.has(en.equipment.id));
+  }, [entries, recorded]);
 
   const handleStopDay = async () => {
     const note = stopNote.trim();

@@ -178,6 +178,49 @@ async function assertNoMissingDay(equipmentId: number, date: Date, excludeId?: n
   );
 }
 
+/**
+ * ترحيل المعدة للأيام الناقصة: لو معدتها ماتسجلش عليها أي تغيير في بياناتها
+ * لأيام بين آخر سجل واليوم الجديد، تُنشأ سجلات ترحيل بنفس الصلاحية ونهاية العداد
+ * (بدون ساعات/ديزل/إنتاجية) عشان المعدة تفضل مستمرة لليوم التالي وتسمح بالحفظ بدون فجوة.
+ */
+export async function carryForwardMissingDays(
+  equipmentId: number,
+  date: Date,
+  userId: number,
+  db: any = prisma
+): Promise<number> {
+  const last = await db.dailyLog.findFirst({
+    where: { equipmentId, date: { lt: date } },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
+  });
+  if (!last) return 0;
+  const diffDays = Math.round((date.getTime() - last.date.getTime()) / DAY_MS);
+  if (diffDays <= 1) return 0;
+
+  const rows: Record<string, unknown>[] = [];
+  for (let t = last.date.getTime() + DAY_MS; t < date.getTime(); t += DAY_MS) {
+    rows.push({
+      date: new Date(t),
+      equipmentId,
+      endMeter: last.endMeter,
+      condition: last.condition,
+      conditionNote: last.conditionNote,
+      projectId: last.projectId,
+      sectorId: last.sectorId,
+      contextSource: last.contextSource,
+      projectCode: last.projectCode,
+      projectName: last.projectName,
+      sectorName: last.sectorName,
+      equipmentCode: last.equipmentCode,
+      equipmentName: last.equipmentName,
+      userId,
+    });
+  }
+  if (!rows.length) return 0;
+  await db.dailyLog.createMany({ data: rows, skipDuplicates: true });
+  return rows.length;
+}
+
 export async function save(input: SaveInput, userId: number, scope?: number[] | null) {
   const equipment = await ensureEquipment(input.equipmentId);
   if (scope && (equipment.projectId == null || !scope.includes(equipment.projectId))) {
@@ -256,6 +299,7 @@ export async function save(input: SaveInput, userId: number, scope?: number[] | 
     );
   }
 
+  await carryForwardMissingDays(input.equipmentId, date, userId);
   await assertNoMissingDay(input.equipmentId, date);
 
   const record = await prisma.dailyLog.create({
@@ -429,6 +473,7 @@ export async function update(id: number, input: Partial<SaveInput>, userId: numb
     }
     // EFMS-006: تحريك التاريخ/المعدة يخضع لنفس قاعدة تسلسل الأيام عند الإنشاء
     // (السجل نفسه مستثنى من الاستعلام حتى لا يحسب نفسه يوماً سابقاً).
+    if (dateChanged) await carryForwardMissingDays(equipmentId, date, userId);
     await assertNoMissingDay(equipmentId, date, id);
   }
 
@@ -705,13 +750,16 @@ export function pickMeterBaseline(
 export async function dayGrid({ date, projectId, sectorId, scope }: DayGridParams) {
   const day = toDate(date);
 
-  // نفس شروط buildWhere في السجلات: المشروع/القطاع من لقطة السجل نفسه مش من المعدة الحالية
-  const baseAnd: Prisma.DailyLogWhereInput[] = [];
-  if (projectId) baseAnd.push({ projectId });
-  if (sectorId) baseAnd.push({ sectorId });
+  // فلتر المشروع/القطاع والنطاق على إسناد المعدة الحالي:
+  // المعدة المترحّلة تفضل ظاهرة كل يوم لحد ما يتم نقلها، وأول ما تنقل
+  // تختفي من مشروعها القديم وتظهر في المشروع الجديد.
+  const eqAnd: Prisma.EquipmentWhereInput[] = [];
+  if (projectId) eqAnd.push({ projectId });
+  if (sectorId) eqAnd.push({ sectorId });
   const own = scopeOr(scope);
-  if (own) baseAnd.push({ equipment: { OR: own } });
-  const baseWhere: Prisma.DailyLogWhereInput = baseAnd.length ? { AND: baseAnd } : {};
+  if (own) eqAnd.push({ OR: own });
+  const equipmentWhere: Prisma.EquipmentWhereInput = eqAnd.length ? { AND: eqAnd } : {};
+  const baseWhere: Prisma.DailyLogWhereInput = eqAnd.length ? { equipment: equipmentWhere } : {};
 
   // آخر يوم مسجّل قبل التاريخ المختار (ضمن الفلتر والنطاق) هو مصدر صفوف الشبكة
   const lastLog = await prisma.dailyLog.findFirst({
@@ -721,16 +769,32 @@ export async function dayGrid({ date, projectId, sectorId, scope }: DayGridParam
   });
   const lastLogDate = lastLog?.date ?? null;
 
-  const [todayLogs, lastDayLogs] = await Promise.all([
-    prisma.dailyLog.findMany({ where: { AND: [baseWhere, { date: day }] } }),
-    lastLogDate
-      ? prisma.dailyLog.findMany({ where: { AND: [baseWhere, { date: lastLogDate }] } })
-      : Promise.resolve([]),
-  ]);
+  const todayLogs = await prisma.dailyLog.findMany({ where: { AND: [baseWhere, { date: day }] } });
 
-  // معرّفات الصفوف: معدات آخر يوم مسجّل + أي معدة اتسجلت في اليوم المختار
+  // آخر سجل سابق لكل معدة (مش بس المعدات اللي سجلت في آخر يوم عام):
+  // المعدة اللي بياناتها ماتغيرتش يوم ما بتفضلش موجودة في الشبكة اليوم التالي
+  // لحد ما تتسجل لها بيانات جديدة أو تتحذف من المشروع.
+  const prevLogs = await prisma.dailyLog.findMany({
+    where: { AND: [baseWhere, { date: { lt: day } }] },
+    orderBy: [{ equipmentId: "asc" }, { date: "desc" }, { id: "desc" }],
+    distinct: ["equipmentId"],
+    select: {
+      id: true,
+      date: true,
+      equipmentId: true,
+      endMeter: true,
+      operatingHours: true,
+      diesel: true,
+      productivityType: true,
+      productivityCount: true,
+      condition: true,
+      conditionNote: true,
+      notes: true,
+    },
+  });
+
   const rowIds = new Set<number>();
-  for (const log of lastDayLogs) rowIds.add(log.equipmentId);
+  for (const log of prevLogs) rowIds.add(log.equipmentId);
   for (const log of todayLogs) rowIds.add(log.equipmentId);
 
   if (rowIds.size === 0) {
@@ -745,7 +809,8 @@ export async function dayGrid({ date, projectId, sectorId, scope }: DayGridParam
 
   const ids = [...rowIds];
   const equipment = await prisma.equipment.findMany({
-    where: { id: { in: ids } },
+    // المعدات المحذوفة من المشروع (projectId = null) لا ترجع للظهور بالترحيل
+    where: { AND: [{ id: { in: ids } }, { projectId: { not: null } }, ...eqAnd] },
     select: {
       id: true,
       code: true,
@@ -770,36 +835,6 @@ export async function dayGrid({ date, projectId, sectorId, scope }: DayGridParam
   }
 
   const eqIds = equipment.map((e) => e.id);
-
-  // lastLogDate كان آخر سجل قبل اليوم؛ groupBy هنا بيلتقط أحدث سجل سابق لكل معدة
-  const maxDates = await prisma.dailyLog.groupBy({
-    by: ["equipmentId"],
-    where: { equipmentId: { in: eqIds }, date: { lt: day } },
-    _max: { date: true },
-  });
-
-  const prevPairs = maxDates
-    .filter((r) => r._max.date != null)
-    .map((r) => ({ equipmentId: r.equipmentId, date: r._max.date as Date }));
-
-  const prevLogs = prevPairs.length
-    ? await prisma.dailyLog.findMany({
-        where: { OR: prevPairs },
-        select: {
-          id: true,
-          date: true,
-          equipmentId: true,
-          endMeter: true,
-          operatingHours: true,
-          diesel: true,
-          productivityType: true,
-          productivityCount: true,
-          condition: true,
-          conditionNote: true,
-          notes: true,
-        },
-      })
-    : [];
 
   // تصفير العدادات ممكن يكون أحدث من آخر سجل — لازم يبقى أساس العداد
   const resets = await prisma.meterReset.findMany({
