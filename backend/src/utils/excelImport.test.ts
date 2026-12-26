@@ -4,8 +4,11 @@ import {
   buildImportedSnapshot,
   cellText,
   createMasterIndex,
+  deriveFilterHoursInterval,
+  deriveOilHoursInterval,
   detectDailyLogColumns,
   detectDailyLogEquipmentColumns,
+  detectOilHoursIntervalColumn,
   extractTitleProjectSector,
   extractTitleDate,
   matchProjectId,
@@ -306,4 +309,38 @@ test("extractTitleDate ignores text labels beside the date header", () => {
 test("extractTitleDate accepts dd/mm/yyyy text", () => {
   const rows: unknown[][] = [[], ["التاريخ:", "17/11/2026"], ["م", "كود المعدة"]];
   assert.equal(extractTitleDate(rows, 2), "17/11/2026");
+});
+
+test("detectOilHoursIntervalColumn: day header معدل تغيير الزيت\\الساعة", () => {
+  const headers = [
+    "كود المعدة",
+    "ساعات التشغيل",
+    "عداد الساعات",
+    "معدل تغيير الزيت\\الساعة",
+    "معدل تغيير زيت \\كيلو متر",
+  ];
+  assert.equal(detectOilHoursIntervalColumn(headers), 3);
+});
+
+test("detectOilHoursIntervalColumn: legacy Sheet2 bare الساعة (not ساعات التشغيل/عداد الساعات)", () => {
+  const headers = [
+    "كود المعدة",
+    "ساعات التشغيل",
+    "عداد الساعات",
+    "عداد الكيلومترات",
+    "الساعة",
+    "الكيلو",
+  ];
+  assert.equal(detectOilHoursIntervalColumn(headers), 4);
+  assert.equal(detectOilHoursIntervalColumn(["ساعات التشغيل", "عداد الساعات"]), null);
+});
+
+test("dynamic oil/filter intervals: الساعة = oil, and filter = الساعة × 2", () => {
+  assert.equal(deriveOilHoursInterval(150), 150);
+  assert.equal(deriveFilterHoursInterval(150), 300);
+  assert.equal(deriveOilHoursInterval(2500), 2500);
+  assert.equal(deriveFilterHoursInterval(2500), 5000);
+  assert.equal(deriveOilHoursInterval(0), null);
+  assert.equal(deriveOilHoursInterval(null), null);
+  assert.equal(deriveFilterHoursInterval(undefined), null);
 });

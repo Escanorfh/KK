@@ -40,6 +40,48 @@ export const DAILYLOG_SERIAL_ALIASES = [
   "serial",
 ];
 
+/**
+ * Detect the hours column that drives oil/filter change intervals:
+ * - day sheets: «معدل تغيير الزيت\الساعة» (or any header combining oil + change/rate + hour)
+ * - legacy Sheet2: bare «الساعة» column
+ *
+ * «ساعات التشغيل» and «عداد الساعات» must never match: they are daily readings,
+ * not the oil-change interval.
+ */
+export function detectOilHoursIntervalColumn(headers: unknown[]): number | null {
+  const norms = headers.map(normHeader);
+  const explicit = norms.findIndex(
+    (n) =>
+      n.includes("زيت") &&
+      n.includes("ساع") &&
+      (n.includes("معدل") || n.includes("تغيير") || n.includes("تغير"))
+  );
+  if (explicit !== -1) return explicit;
+  const bare = norms.findIndex(
+    (n) => n === normHeader("الساعة") || n === normHeader("ساعة")
+  );
+  return bare === -1 ? null : bare;
+}
+
+/** Round an interval to 2 decimals (same convention used by imported schedules). */
+export function roundHoursInterval(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/** Oil-change interval in hours = the value in the «الساعة» column as-is. */
+export function deriveOilHoursInterval(raw: number | null | undefined): number | null {
+  if (raw == null || !Number.isFinite(raw) || raw <= 0) return null;
+  return roundHoursInterval(raw);
+}
+
+/** Oil-filter change interval in hours = «الساعة» × 2 (e.g. 150 → 300, 2500 → 5000). */
+export const FILTER_INTERVAL_MULTIPLIER = 2;
+export function deriveFilterHoursInterval(rawOilHours: number | null | undefined): number | null {
+  const oil = deriveOilHoursInterval(rawOilHours);
+  if (oil == null) return null;
+  return roundHoursInterval(oil * FILTER_INTERVAL_MULTIPLIER);
+}
+
 /** Same normalization the Excel importer has always used for headers. */
 export function normHeader(v: unknown): string {
   return String(v ?? "")
