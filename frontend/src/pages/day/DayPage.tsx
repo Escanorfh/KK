@@ -183,6 +183,8 @@ interface GridRowProps {
   values: RowValues;
   ui: RowUi;
   dirty: boolean;
+  /** لم يُسجَّل لهذا اليوم بعد — لازم يظل قابلًا للحفظ حتى بدون تغيير القيم */
+  pending: boolean;
   /** أسماء الخلايا غير الصالحة مفصولة بفاصلة (نص بسيط حتى لا يكسر memo) */
   invalidCells: string;
   errorText: string;
@@ -207,6 +209,7 @@ const GridRow = memo(function GridRow({
   values,
   ui,
   dirty,
+  pending,
   invalidCells,
   errorText,
   visibleIndex,
@@ -447,7 +450,7 @@ const GridRow = memo(function GridRow({
                 <button
                   type="button"
                   onClick={() => onSave(eqId)}
-                  disabled={!dirty || invalidCells.length > 0}
+                  disabled={(!dirty && !pending) || invalidCells.length > 0}
                   className="h-7 px-2 rounded-md text-[12px] font-semibold bg-primary-700 text-white hover:bg-primary-800 disabled:bg-slate-100 disabled:text-slate-400 transition-colors"
                 >
                   حفظ
@@ -794,7 +797,10 @@ export default function DayPage() {
       const v = valuesRef.current[eqId];
       const init = initialRef.current[eqId];
       if (!entry || !v || !init) return "failed";
-      if (sameValues(v, init)) return "skipped";
+      const todayId = todayRef.current.get(eqId)?.id;
+      // السجل غير المسجّل لهذا اليوم لازم يُحفظ حتى لو لم تتغير قيمه،
+      // أما السجل الموجود اليوم فلا نعيد حفظه بدون تعديل.
+      if (todayId && sameValues(v, init)) return "skipped";
 
       const errs = validateValues(entry, v);
       const errKeys = Object.keys(errs) as CellKey[];
@@ -822,7 +828,6 @@ export default function DayPage() {
 
       const eq = entry.equipment;
       const hoursOk = trackingModeAppliesHours(eq.trackingMode);
-      const todayId = todayRef.current.get(eqId)?.id;
 
       try {
         const res = await saveDailyLog({
@@ -903,14 +908,22 @@ export default function DayPage() {
     if (savingAll) return;
     const ids = entriesRef.current
       .filter((en) => {
-        const v = valuesRef.current[en.equipment.id];
-        const i = initialRef.current[en.equipment.id];
-        return !!v && !!i && !sameValues(v, i);
+        const id = en.equipment.id;
+        const v = valuesRef.current[id];
+        const i = initialRef.current[id];
+        if (!v || !i) return false;
+        // «حفظ» يحفظ كل المعدات: غير المسجّلة اليوم حتى بدون تغيير + أي صف معدّل.
+        return !recorded.has(id) || !sameValues(v, i);
       })
       .map((en) => en.equipment.id);
 
     if (ids.length === 0) {
-      toast("لا توجد تعديلات غير محفوظة", { icon: "ℹ️" });
+      toast(
+        entriesRef.current.length === 0
+          ? "لا توجد معدات للحفظ"
+          : "كل المعدات مسجّلة بالفعل لهذا اليوم",
+        { icon: "ℹ️" }
+      );
       return;
     }
 
@@ -953,7 +966,7 @@ export default function DayPage() {
     }
     setSavingAll(false);
     setProgress(null);
-  }, [savingAll, saveRow]);
+  }, [savingAll, saveRow, recorded]);
 
   /* ---------- التنقل بالكيبورد داخل الشبكة ---------- */
 
@@ -1620,12 +1633,13 @@ export default function DayPage() {
                 const v = values[id] ?? EMPTY_VALUES;
                 const i = initial[id] ?? v;
                 const dirty = !sameValues(v, i);
+                const pending = !recorded.has(id);
                 const rowUi = ui[id] ?? { status: "idle" as UiStatus, error: null };
-                const errs: Partial<Record<CellKey, string>> = dirty
+                const errs: Partial<Record<CellKey, string>> = dirty || pending
                   ? validateValues(en, v)
                   : {};
                 const errKeys = Object.keys(errs) as CellKey[];
-                const firstError = errKeys.length > 0 ? (errs[errKeys[0]] ?? "") : "";
+                const firstError = errKeys[0] ? (errs[errKeys[0]] ?? "") : "";
                 return (
                   <GridRow
                     key={id}
@@ -1633,6 +1647,7 @@ export default function DayPage() {
                     values={v}
                     ui={rowUi}
                     dirty={dirty}
+                    pending={pending}
                     invalidCells={errKeys.join(",")}
                     errorText={firstError}
                     visibleIndex={index}
@@ -1894,8 +1909,8 @@ export default function DayPage() {
                 <label className={toolbarLabelCls}>كود المعدة</label>
                 <input
                   value={addForm.code}
-                  onChange={(e) => setAddForm((f) => ({ ...f, code: e.target.value }))}
-                  className={cn(toolbarFieldCls, "w-full")}
+                  onChange={(e) => setAddForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+                  className={cn(toolbarFieldCls, "w-full uppercase")}
                   placeholder="مثال: GR21"
                 />
               </div>
