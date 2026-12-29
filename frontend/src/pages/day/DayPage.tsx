@@ -21,6 +21,7 @@ import {
   X,
   CloudOff,
   Clock,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -192,8 +193,10 @@ interface GridRowProps {
   rowNumber: number;
   showProject: boolean;
   showSector: boolean;
+  showEdit: boolean;
   onCellChange: (eqId: number, key: CellKey, value: string) => void;
   onSave: (eqId: number) => void;
+  onEdit: (eqId: number) => void;
   onAdd: (eqId: number) => void;
   onRemove: (eqId: number) => void;
 }
@@ -216,8 +219,10 @@ const GridRow = memo(function GridRow({
   rowNumber,
   showProject,
   showSector,
+  showEdit,
   onCellChange,
   onSave,
+  onEdit,
   onAdd,
   onRemove,
 }: GridRowProps) {
@@ -456,6 +461,16 @@ const GridRow = memo(function GridRow({
                   حفظ
                 </button>
               </>
+            )}
+            {showEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(eqId)}
+                title="?????"
+                className="h-7 w-7 flex items-center justify-center rounded-md border border-amber-200 text-amber-700 hover:bg-amber-50 transition-colors"
+              >
+                <Pencil size={14} />
+              </button>
             )}
             <button
               type="button"
@@ -1204,6 +1219,21 @@ export default function DayPage() {
     setTransferSectorId(en.equipment.sectorId != null ? String(en.equipment.sectorId) : "");
   }, []);
 
+  const handleEditRow = useCallback((eqId: number) => {
+    const row = document.querySelector<HTMLElement>(`[data-eq-row="${eqId}"]`);
+    const target = row?.querySelector<HTMLElement>(
+      'select:not(:disabled), input:not(:disabled), textarea:not(:disabled)'
+    );
+    target?.focus();
+    if (target instanceof HTMLInputElement) {
+      try {
+        target.select();
+      } catch {
+        // ??? ????? input ?? ???? select
+      }
+    }
+  }, []);
+
   // قطاعات المشروع المختار في نافذة الإضافة
   useEffect(() => {
     if (!addTarget) return;
@@ -1656,8 +1686,10 @@ export default function DayPage() {
                     showSector={showSector}
                     onCellChange={updateCell}
                     onSave={saveRow}
+                    onEdit={handleEditRow}
                     onAdd={openAddDialog}
                     onRemove={openRemoveDialog}
+                    showEdit={user?.role === "ROOT"}
                   />
                 );
               })}
