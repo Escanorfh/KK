@@ -560,6 +560,25 @@ export default function DayPage() {
     meter: "",
   });
 
+  // ????? ????? ?????? / ??? ????? (ROOT ???)
+  const [editTarget, setEditTarget] = useState<DayGridEntry | null>(null);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editSectors, setEditSectors] = useState<SectorRow[]>([]);
+  const [editForm, setEditForm] = useState({
+    code: "",
+    name: "",
+    projectId: "",
+    sectorId: "",
+    trackingMode: "BOTH" as TrackingMode,
+    condition: "" as ConditionValue,
+    endMeter: "",
+    operatingHours: "",
+    diesel: "",
+    productivityType: "",
+    productivityCount: "",
+    notes: "",
+  });
+
   const entriesRef = useRef<DayGridEntry[]>([]);
   entriesRef.current = entries;
   const valuesRef = useRef<Record<number, RowValues>>({});
@@ -1220,19 +1239,180 @@ export default function DayPage() {
   }, []);
 
   const handleEditRow = useCallback((eqId: number) => {
-    const row = document.querySelector<HTMLElement>(`[data-eq-row="${eqId}"]`);
-    const target = row?.querySelector<HTMLElement>(
-      'select:not(:disabled), input:not(:disabled), textarea:not(:disabled)'
-    );
-    target?.focus();
-    if (target instanceof HTMLInputElement) {
-      try {
-        target.select();
-      } catch {
-        // ??? ????? input ?? ???? select
-      }
-    }
+    const en = entriesRef.current.find((e) => e.equipment.id === eqId);
+    if (!en) return;
+    const v = valuesRef.current[eqId] ?? initialValues(en);
+    setEditTarget(en);
+    setEditForm({
+      code: en.equipment.code,
+      name: en.equipment.name,
+      projectId: en.equipment.projectId != null ? String(en.equipment.projectId) : "",
+      sectorId: en.equipment.sectorId != null ? String(en.equipment.sectorId) : "",
+      trackingMode: en.equipment.trackingMode ?? "BOTH",
+      condition: v.condition,
+      endMeter: v.endMeter,
+      operatingHours: v.operatingHours,
+      diesel: v.diesel,
+      productivityType: v.productivityType,
+      productivityCount: v.productivityCount,
+      notes: v.notes,
+    });
   }, []);
+
+  useEffect(() => {
+    if (!editTarget) return;
+    const pid = editForm.projectId ? Number(editForm.projectId) : undefined;
+    listSectors(pid)
+      .then((list) => {
+        setEditSectors(list);
+        if (editForm.sectorId && !list.some((x) => String(x.id) === editForm.sectorId)) {
+          setEditForm((f) => ({ ...f, sectorId: "" }));
+        }
+      })
+      .catch(() => setEditSectors([]));
+  }, [editTarget, editForm.projectId]);
+
+  const handleEditSave = async () => {
+    if (!editTarget) return;
+    const eq = editTarget.equipment;
+    const code = editForm.code.trim().toUpperCase();
+    const name = editForm.name.trim();
+    if (!code || !name) {
+      toast.error("??? ?????? ?????? ???????");
+      return;
+    }
+    if (!editForm.projectId) {
+      toast.error("??????? ?????");
+      return;
+    }
+    const projectId = Number(editForm.projectId);
+    const sectorId = editForm.sectorId ? Number(editForm.sectorId) : null;
+
+    const eqChanged =
+      code !== eq.code ||
+      name !== eq.name ||
+      projectId !== (eq.projectId ?? -1) ||
+      (sectorId ?? null) !== (eq.sectorId ?? null) ||
+      editForm.trackingMode !== eq.trackingMode;
+
+    const v: RowValues = {
+      condition: editForm.condition,
+      endMeter: editForm.endMeter,
+      operatingHours: editForm.operatingHours,
+      diesel: editForm.diesel,
+      productivityType: editForm.productivityType,
+      productivityCount: editForm.productivityCount,
+      notes: editForm.notes,
+    };
+    const fakeEntry: DayGridEntry = {
+      ...editTarget,
+      equipment: { ...eq, trackingMode: editForm.trackingMode },
+    };
+    const errs = validateValues(fakeEntry, v);
+    const errKeys = Object.keys(errs) as CellKey[];
+    if (errKeys.length > 0) {
+      toast.error(errs[errKeys[0]] ?? "???? ??? ?????");
+      return;
+    }
+
+    setEditBusy(true);
+    try {
+      let nextEquipment = eq;
+      if (eqChanged) {
+        const res = await updateEquipment(eq.id, {
+          code,
+          name,
+          projectId,
+          sectorId,
+          trackingMode: editForm.trackingMode,
+        });
+        if ("queued" in res) {
+          toast("?? ??? ????? ?????? ?????? ????????", { icon: "??" });
+        } else {
+          nextEquipment = {
+            id: res.id,
+            code: res.code,
+            name: res.name,
+            trackingMode: res.trackingMode,
+            projectId: res.projectId ?? null,
+            sectorId: res.sectorId ?? null,
+            project: res.project ?? null,
+            sector: res.sector ?? null,
+          };
+        }
+      }
+
+      const hoursOk = trackingModeAppliesHours(editForm.trackingMode);
+      const todayId = todayRef.current.get(eq.id)?.id;
+      const logRes = await saveDailyLog({
+        ...(todayId ? { id: todayId } : {}),
+        date,
+        equipmentId: eq.id,
+        endMeter: hoursOk ? toNumberOrNull(v.endMeter) : null,
+        operatingHours: hoursOk ? toNumberOrNull(v.operatingHours) : null,
+        diesel: toNumberOrNull(v.diesel),
+        productivityType: v.productivityType.trim() || null,
+        productivityCount: toNumberOrNull(v.productivityCount),
+        condition: v.condition || null,
+        notes: v.notes.trim() || null,
+        clientRequestId: crypto.randomUUID(),
+        context: {
+          projectId: nextEquipment.projectId ?? null,
+          projectCode: nextEquipment.project?.code ?? null,
+          sectorId: nextEquipment.sectorId ?? null,
+          projectName: nextEquipment.project?.name ?? null,
+          sectorName: nextEquipment.sector?.name ?? null,
+          equipmentCode: nextEquipment.code,
+          equipmentName: nextEquipment.name,
+          contextSource:
+            nextEquipment.projectId != null || nextEquipment.sectorId != null ? "SNAPSHOT" : "UNKNOWN",
+          capturedAt: new Date().toISOString(),
+          attestation: null,
+        },
+      });
+
+      if (isQueued(logRes)) {
+        markRecorded(eq.id);
+        setValues((prev) => ({ ...prev, [eq.id]: v }));
+        setInitial((prev) => ({ ...prev, [eq.id]: v }));
+        setUi((prev) => ({ ...prev, [eq.id]: { status: "queued", error: null } }));
+        toast("?? ??? ??????? ?????? ? ???? ???????? ??? ???? ???????", { icon: "??" });
+      } else if ("pendingReview" in logRes) {
+        markRecorded(eq.id);
+        setValues((prev) => ({ ...prev, [eq.id]: v }));
+        setInitial((prev) => ({ ...prev, [eq.id]: v }));
+        setUi((prev) => ({ ...prev, [eq.id]: { status: "review", error: null } }));
+        toast("?? ????? ??????? ????????", { icon: "?" });
+      } else {
+        const record = logRes.record;
+        todayRef.current.set(eq.id, record);
+        markRecorded(eq.id);
+        const nv = valuesFromToday(record);
+        setValues((prev) => ({ ...prev, [eq.id]: nv }));
+        setInitial((prev) => ({ ...prev, [eq.id]: nv }));
+        setUi((prev) => ({ ...prev, [eq.id]: { status: "saved", error: null } }));
+        scheduleSavedReset(eq.id);
+        setEntries((prev) =>
+          prev.map((en) =>
+            en.equipment.id === eq.id ? { ...en, equipment: nextEquipment, today: record } : en
+          )
+        );
+        toast.success("?? ??? ???????");
+      }
+
+      const activePid = projectFilter ? Number(projectFilter) : null;
+      const activeSid = sectorFilter ? Number(sectorFilter) : null;
+      const movedOut =
+        (activePid != null && nextEquipment.projectId !== activePid) ||
+        (activeSid != null && nextEquipment.sectorId !== activeSid);
+      setEditTarget(null);
+      if (movedOut) await loadGrid();
+    } catch (err) {
+      toast.error(getApiError(err));
+    } finally {
+      setEditBusy(false);
+    }
+  };
 
   // قطاعات المشروع المختار في نافذة الإضافة
   useEffect(() => {
@@ -1912,6 +2092,182 @@ export default function DayPage() {
       )}
 
       {/* نافذة إضافة معدة جديدة */}
+      {editTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
+          onClick={() => !editBusy && setEditTarget(null)}
+        >
+          <div
+            className="bg-white rounded-xl shadow-xl w-full max-w-2xl p-5 space-y-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-800 flex items-center gap-2">
+                  <Pencil size={18} className="text-amber-600" />
+                  ????? ?????? / ??? ?????
+                </h3>
+                <p className="text-[12px] text-slate-500 mt-1">????? ????? ?????? ?????? ??????? ??? ????? ?? ?????.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                disabled={editBusy}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">??? ??????</label>
+                <input
+                  value={editForm.code}
+                  onChange={(e) => setEditForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">??? ??????</label>
+                <input
+                  value={editForm.name}
+                  onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">???????</label>
+                <select
+                  value={editForm.projectId}
+                  onChange={(e) => setEditForm((f) => ({ ...f, projectId: e.target.value, sectorId: "" }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] bg-white outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">???? ???????</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={String(p.id)}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">??????</label>
+                <select
+                  value={editForm.sectorId}
+                  onChange={(e) => setEditForm((f) => ({ ...f, sectorId: e.target.value }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] bg-white outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">???? ????</option>
+                  {editSectors.map((s) => (
+                    <option key={s.id} value={String(s.id)}>{s.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">??? ??????</label>
+                <select
+                  value={editForm.trackingMode}
+                  onChange={(e) => setEditForm((f) => ({ ...f, trackingMode: e.target.value as TrackingMode }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] bg-white outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="HOURS">?????</option>
+                  <option value="KM">?????????</option>
+                  <option value="BOTH">????? + ?????????</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">????????</label>
+                <select
+                  value={editForm.condition}
+                  onChange={(e) => setEditForm((f) => ({ ...f, condition: e.target.value as ConditionValue }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] bg-white outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                >
+                  <option value="">???? ??????</option>
+                  <option value="GOOD">????</option>
+                  <option value="BROKEN">????</option>
+                  <option value="STOPPED">?????</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">????? ??????</label>
+                <input
+                  type="number"
+                  value={editForm.endMeter}
+                  onChange={(e) => setEditForm((f) => ({ ...f, endMeter: e.target.value }))}
+                  disabled={editForm.trackingMode === "KM"}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">????? ???????</label>
+                <input
+                  type="number"
+                  value={editForm.operatingHours}
+                  onChange={(e) => setEditForm((f) => ({ ...f, operatingHours: e.target.value }))}
+                  disabled={editForm.trackingMode === "KM"}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 disabled:bg-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">?????? (???)</label>
+                <input
+                  type="number"
+                  value={editForm.diesel}
+                  onChange={(e) => setEditForm((f) => ({ ...f, diesel: e.target.value }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">??? ?????????</label>
+                <input
+                  list="day-productivity-types"
+                  value={editForm.productivityType}
+                  onChange={(e) => setEditForm((f) => ({ ...f, productivityType: e.target.value }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">??? ?????????</label>
+                <input
+                  type="number"
+                  value={editForm.productivityCount}
+                  onChange={(e) => setEditForm((f) => ({ ...f, productivityCount: e.target.value }))}
+                  className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-[12px] font-semibold text-slate-600 mb-1">???????</label>
+                <textarea
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))}
+                  rows={3}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-[13px] outline-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500 resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 justify-end pt-1">
+              <button
+                type="button"
+                onClick={() => setEditTarget(null)}
+                disabled={editBusy}
+                className="rounded-lg border border-slate-300 text-slate-600 px-4 py-2 text-[13px] font-semibold hover:bg-slate-50 disabled:opacity-60"
+              >
+                ?????
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleEditSave()}
+                disabled={editBusy}
+                className="flex items-center gap-2 rounded-lg bg-primary-700 hover:bg-primary-800 text-white px-4 py-2 text-[13px] font-semibold disabled:opacity-60"
+              >
+                {editBusy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                ??? ???????
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {addTarget && (
         <div
           className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
