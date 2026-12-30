@@ -1843,6 +1843,14 @@ export async function importEntity(
               description: true,
               action: true,
               notes: true,
+              projectId: true,
+              sectorId: true,
+              projectCode: true,
+              projectName: true,
+              sectorName: true,
+              equipmentCode: true,
+              equipmentName: true,
+              contextSource: true,
               workParts: { select: { name: true, code: true, qty: true, notes: true }, orderBy: { id: "asc" } },
             },
           })
@@ -1850,9 +1858,46 @@ export async function importEntity(
     const exWo = new Map(existingOrders.map((e) => [e.workOrderNo!, e]));
 
     const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+    const eqMeta = new Map<number, { code: string; name: string; projectId: number | null; sectorId: number | null; projectCode: string | null; projectName: string | null; sectorName: string | null }>();
+    const eqIdsUsed = [...new Set(orders.map((o) => eqCache.get(o.code)).filter((id): id is number => id != null))];
+    if (eqIdsUsed.length > 0) {
+      const eqRows = await prisma.equipment.findMany({
+        where: { id: { in: eqIdsUsed } },
+        select: {
+          id: true,
+          code: true,
+          name: true,
+          projectId: true,
+          sectorId: true,
+          project: { select: { code: true, name: true } },
+          sector: { select: { name: true } },
+        },
+      });
+      for (const e of eqRows) {
+        eqMeta.set(e.id, {
+          code: e.code,
+          name: e.name,
+          projectId: e.projectId ?? null,
+          sectorId: e.sectorId ?? null,
+          projectCode: e.project?.code ?? null,
+          projectName: e.project?.name ?? null,
+          sectorName: e.sector?.name ?? null,
+        });
+      }
+    }
+
     const orderUnchanged = (ex: (typeof existingOrders)[number], o: PendingOrder) => {
       const eq = ex.workParts.map((p) => ({ name: p.name, code: p.code, qty: p.qty, notes: p.notes }));
       const op = o.parts.map((p) => ({ name: p.name, code: p.code, qty: p.qty, notes: p.notes }));
+      const meta = eqMeta.get(eqCache.get(o.code)!);
+      const expectedProjectId = meta?.projectId ?? null;
+      const expectedSectorId = meta?.sectorId ?? null;
+      const expectedProjectCode = meta?.projectCode ?? o.projectCode;
+      const expectedProjectName = o.projName ?? meta?.projectName ?? null;
+      const expectedSectorName = o.secName ?? meta?.sectorName ?? null;
+      const expectedEquipmentCode = meta?.code ?? o.code;
+      const expectedEquipmentName = meta?.name ?? null;
+      const expectedContextSource = (meta?.projectId != null || meta?.sectorId != null) ? "SNAPSHOT" : "UNKNOWN";
       return (
         same(ex.date.toISOString().slice(0, 10), o.date.toISOString().slice(0, 10)) &&
         same(ex.endDate?.toISOString().slice(0, 10) ?? null, o.endDate?.toISOString().slice(0, 10) ?? null) &&
@@ -1867,6 +1912,14 @@ export async function importEntity(
         same(ex.description, o.description) &&
         same(ex.action, o.action) &&
         same(ex.notes, o.notes) &&
+        same(ex.projectId, expectedProjectId) &&
+        same(ex.sectorId, expectedSectorId) &&
+        same(ex.projectCode, expectedProjectCode) &&
+        same(ex.projectName, expectedProjectName) &&
+        same(ex.sectorName, expectedSectorName) &&
+        same(ex.equipmentCode, expectedEquipmentCode) &&
+        same(ex.equipmentName, expectedEquipmentName) &&
+        same(ex.contextSource, expectedContextSource) &&
         eq.length === op.length &&
         eq.every((p, i) => p.name === op[i].name && same(p.code, op[i].code) && same(p.qty, op[i].qty) && same(p.notes, op[i].notes))
       );
@@ -1875,6 +1928,7 @@ export async function importEntity(
     const saveOrder = async (order: PendingOrder) => {
       try {
         const equipmentId = eqCache.get(order.code)!;
+        const meta = eqMeta.get(equipmentId);
         rememberMeta(order.code, order.projName, order.secName);
         const data = {
           workOrderNo: order.workOrderNo,
@@ -1891,9 +1945,14 @@ export async function importEntity(
           description: order.description,
           action: order.action,
           notes: order.notes,
-          projectCode: order.projectCode,
-          projectName: order.projName,
-          sectorName: order.secName,
+          projectId: meta?.projectId ?? null,
+          sectorId: meta?.sectorId ?? null,
+          projectCode: meta?.projectCode ?? order.projectCode,
+          projectName: order.projName ?? meta?.projectName ?? null,
+          sectorName: order.secName ?? meta?.sectorName ?? null,
+          equipmentCode: meta?.code ?? order.code,
+          equipmentName: meta?.name ?? null,
+          contextSource: (meta?.projectId != null || meta?.sectorId != null) ? "SNAPSHOT" as const : "UNKNOWN" as const,
         };
         const ex = order.workOrderNo != null ? exWo.get(order.workOrderNo) : undefined;
         if (ex) {
